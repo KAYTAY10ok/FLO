@@ -137,7 +137,6 @@ class _ShellState extends State<Shell> {
                 leading: Padding(padding: const EdgeInsets.fromLTRB(8, 20, 8, 20), child: FloLogo(size: 26, color: Theme.of(context).colorScheme.primary)),
                 destinations: [for (final d in dest) NavigationRailDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: Text(d.$3))],
               ),
-              const VerticalDivider(width: 1),
               Expanded(child: _content()),
             ]),
           ),
@@ -148,16 +147,13 @@ class _ShellState extends State<Shell> {
       body = Scaffold(
         extendBody: true,
         body: Column(children: [const ImportBanner(), Expanded(child: _content())]),
-        bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-          const MiniPlayer(),
-          NavigationBar(
-            selectedIndex: _tab,
-            onDestinationSelected: _select,
-            height: 64,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            destinations: [for (final d in dest) NavigationDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3)],
-          ),
-        ]),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const MiniPlayer(),
+            _GlassTabBar(selected: _tab, onSelect: _select, items: dest),
+          ]),
+        ),
       );
     }
 
@@ -193,5 +189,53 @@ class _ShellState extends State<Shell> {
     }
 
     return CallbackShortcuts(bindings: _shortcuts(), child: Focus(autofocus: true, child: body));
+  }
+}
+
+/// Barre d'onglets flottante en verre : icônes seules, libellé sous l'onglet actif.
+class _GlassTabBar extends StatelessWidget {
+  const _GlassTabBar({required this.selected, required this.onSelect, required this.items});
+  final int selected;
+  final ValueChanged<int> onSelect;
+  final List<(IconData, IconData, String)> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = Theme.of(context).colorScheme.onSurface;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 0, 28, 8),
+      child: Glass(
+        radius: 30,
+        child: SizedBox(
+          height: 60,
+          child: Row(children: [
+            for (var i = 0; i < items.length; i++)
+              Expanded(
+                child: Semantics(
+                  selected: i == selected,
+                  button: true,
+                  label: items[i].$3,
+                  child: InkResponse(
+                    onTap: () => onSelect(i),
+                    radius: 32,
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Icon(i == selected ? items[i].$2 : items[i].$1, color: on.withValues(alpha: i == selected ? 1 : 0.45), size: 24),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 200),
+                        child: i == selected
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(items[i].$3, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: on)),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
   }
 }

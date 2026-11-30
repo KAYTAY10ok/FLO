@@ -1,0 +1,108 @@
+import 'dart:io';
+import 'dart:ui';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/library.dart';
+import '../../core/settings.dart';
+import '../../player/player_controller.dart';
+import '../theme.dart';
+
+/// Fond « liquid glass » : la pochette en cours, très floutée, sous un voile.
+/// Peint derrière chaque page (voir FloTheme) : les pages restent opaques
+/// pendant les transitions, et les surfaces translucides laissent passer la couleur.
+class Backdrop extends StatelessWidget {
+  const Backdrop({super.key, required this.child, this.vivid = false});
+
+  final Widget child;
+
+  /// Voile plus léger (lecteur plein écran).
+  final bool vivid;
+
+  static Color base(BuildContext context, Settings s) {
+    if (s.themeMode == FloThemeMode.oled) return Colors.black;
+    return Theme.of(context).brightness == Brightness.dark ? FloColors.night : const Color(0xFFF3F4F9);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Settings>();
+    final art = context.select<PlayerController, String?>((p) => p.current?.artwork);
+    final ambient = s.themeMode == FloThemeMode.glass || s.themeMode == FloThemeMode.adaptive || s.themeMode == FloThemeMode.system;
+    final bg = base(context, s);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final path = art == null ? null : context.read<Library>().paths.artworkFile(art);
+    final k = s.colorIntensity;
+
+    Widget layer;
+    if (!ambient || k == 0) {
+      layer = const SizedBox.expand();
+    } else if (path == null) {
+      // Pas de pochette : deux halos discrets aux couleurs FLŌ.
+      layer = DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(-0.8, -0.9),
+            radius: 1.3,
+            colors: [FloColors.indigo.withValues(alpha: (dark ? 0.28 : 0.18) * k), bg.withValues(alpha: 0)],
+          ),
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(1, 0.9),
+              radius: 1.1,
+              colors: [FloColors.coral.withValues(alpha: (dark ? 0.16 : 0.12) * k), bg.withValues(alpha: 0)],
+            ),
+          ),
+          child: const SizedBox.expand(),
+        ),
+      );
+    } else {
+      final veil = vivid ? (dark ? 0.38 : 0.3) : (dark ? 0.68 : 0.62);
+      layer = Stack(fit: StackFit.expand, children: [
+        Opacity(
+          opacity: k.clamp(0.0, 1.0),
+          child: ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 60, sigmaY: 60, tileMode: TileMode.mirror),
+            child: Image.file(
+              File(path),
+              fit: BoxFit.cover,
+              // Une toute petite image suffit : le flou fait le reste, pour un coût quasi nul.
+              cacheWidth: 48,
+              filterQuality: FilterQuality.medium,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => const SizedBox.expand(),
+            ),
+          ),
+        ),
+        ColoredBox(color: bg.withValues(alpha: veil)),
+      ]);
+    }
+
+    return ColoredBox(
+      color: bg,
+      child: Stack(fit: StackFit.expand, children: [
+        RepaintBoundary(
+          child: AnimatedSwitcher(
+            duration: s.reduceMotion ? Duration.zero : const Duration(milliseconds: 700),
+            child: KeyedSubtree(key: ValueKey('$path$ambient$dark$vivid'), child: layer),
+          ),
+        ),
+        // Surface d'encre transparente pour les ListTile et effets d'appui.
+        Material(type: MaterialType.transparency, child: child),
+      ]),
+    );
+  }
+}
+
+/// Enveloppe chaque page avec le fond, puis délègue l'animation.
+class BackdropPageTransitionsBuilder extends PageTransitionsBuilder {
+  const BackdropPageTransitionsBuilder(this.inner);
+  final PageTransitionsBuilder inner;
+
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) =>
+      inner.buildTransitions(route, context, animation, secondaryAnimation, Backdrop(child: child));
+}

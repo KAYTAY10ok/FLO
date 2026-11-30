@@ -36,3 +36,10 @@ Tests : `cd app && flutter test` (37 tests).
 - `player/` : file d'attente, contrôleur à deux platines (fondu AutoRemix), filtres audio, interface `Deck` (media_kit)
 - `platform/` : commandes système iOS (audio_service et audio_session) et Windows (SMTC), fenêtre et mini-lecteur Windows
 - `ui/` : écrans (accueil, bibliothèque, recherche, lecteur, réglages, statistiques, doublons, onboarding) et composants
+
+## Aperçu
+
+Style « liquid glass » minimaliste : la pochette en cours, floutée, sert de fond, sous des surfaces translucides. Captures prises avec la vraie app et des morceaux de test aux pochettes unies :
+
+![iPhone](docs/captures/iphone.png)
+![Windows](docs/captures/windows.png)

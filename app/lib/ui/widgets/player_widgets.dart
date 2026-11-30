@@ -78,7 +78,7 @@ class TransportControls extends StatelessWidget {
         IconButton(
           tooltip: context.tr('Aléatoire', 'Shuffle'),
           isSelected: p.queue.shuffle,
-          icon: Icon(Icons.shuffle_rounded, color: p.queue.shuffle ? scheme.primary : null),
+          icon: Icon(Icons.shuffle_rounded, color: scheme.onSurface.withValues(alpha: p.queue.shuffle ? 1 : 0.4)),
           onPressed: p.toggleShuffle,
         ),
       IconButton(
@@ -91,6 +91,7 @@ class TransportControls extends StatelessWidget {
       SizedBox.square(
         dimension: size,
         child: IconButton.filled(
+          style: IconButton.styleFrom(backgroundColor: scheme.onSurface, foregroundColor: scheme.surface),
           tooltip: p.playing ? context.tr('Pause', 'Pause') : context.tr('Lecture', 'Play'),
           iconSize: size * 0.55,
           icon: AnimatedSwitcher(
@@ -110,7 +111,7 @@ class TransportControls extends StatelessWidget {
       if (full)
         IconButton(
           tooltip: context.tr('Répétition', 'Repeat'),
-          icon: Icon(repeatIcon, color: p.queue.repeat != QueueRepeat.off ? scheme.primary : null),
+          icon: Icon(repeatIcon, color: scheme.onSurface.withValues(alpha: p.queue.repeat != QueueRepeat.off ? 1 : 0.4)),
           onPressed: p.cycleRepeat,
         ),
     ]);

@@ -123,7 +123,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
             child: FilledButton.tonalIcon(
               onPressed: () => player.playTracks(tracks, shuffle: true),
               icon: const Icon(Icons.shuffle_rounded),
-              label: Text(context.tr('Tout en aléatoire', 'Shuffle all'), maxLines: 1, overflow: TextOverflow.ellipsis),
+              label: Text(context.tr('Aléatoire', 'Shuffle'), maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
           ),
           const Spacer(),

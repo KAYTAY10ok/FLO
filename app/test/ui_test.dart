@@ -67,9 +67,9 @@ void main() {
     await tester.pumpWidget(await app());
     await tester.pumpAndSettle();
     expect(find.text('Ajouts récents'), findsOneWidget);
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byIcon(Icons.home_rounded), findsOneWidget); // barre d'onglets en verre
 
-    await tester.tap(find.text('Bibliothèque').last);
+    await tester.tap(find.byIcon(Icons.library_music_outlined));
     await tester.pumpAndSettle();
     expect(find.text('Chanson 1'), findsOneWidget);
 
@@ -118,14 +118,14 @@ void main() {
     await setSize(tester, const Size(390, 844));
     await tester.pumpWidget(await app());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Recherche').last);
+    await tester.tap(find.byIcon(Icons.search_rounded).last);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'chanson 4');
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(find.text('Chanson 4'), findsOneWidget);
 
-    await tester.tap(find.text('Réglages').last);
+    await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();
     expect(find.text('Apparence et accessibilité'), findsOneWidget);
     await tester.tap(find.text('OLED'));

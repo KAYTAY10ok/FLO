@@ -96,11 +96,15 @@ class TrackTile extends StatelessWidget {
             Row(mainAxisSize: MainAxisSize.min, children: [
               if (track.durationMs > 0)
                 Text(formatDuration(track.duration), style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
-              IconButton(
-                tooltip: context.tr('Plus d\'options', 'More options'),
-                icon: const Icon(Icons.more_horiz_rounded),
-                onPressed: () => showTrackMenu(context, track, playlistId: playlistId, playlistIndex: index),
-              ),
+              // Sur iPhone : appui long pour le menu, l'écran reste épuré.
+              if (isDesktopLayout(context))
+                IconButton(
+                  tooltip: context.tr('Plus d\'options', 'More options'),
+                  icon: const Icon(Icons.more_horiz_rounded),
+                  onPressed: () => showTrackMenu(context, track, playlistId: playlistId, playlistIndex: index),
+                )
+              else
+                const SizedBox(width: 12),
             ]),
       ),
     );

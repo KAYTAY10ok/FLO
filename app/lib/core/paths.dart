@@ -25,8 +25,14 @@ class FloPaths {
   static const _docPrefix = 'doc:';
 
   static Future<FloPaths> init() async {
-    final docs = await getApplicationDocumentsDirectory();
     final support = await getApplicationSupportDirectory();
+    Directory docs;
+    try {
+      docs = await getApplicationDocumentsDirectory();
+    } catch (_) {
+      // Système sans dossier Documents : on reste dans le dossier de l'app.
+      docs = Directory(p.join(support.path, 'Documents'));
+    }
     Directory music;
     if (Platform.isIOS) {
       music = Directory(p.join(docs.path, 'Musique'));

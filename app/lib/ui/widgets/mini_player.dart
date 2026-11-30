@@ -8,6 +8,7 @@ import '../../player/player_controller.dart';
 import '../i18n.dart';
 import '../screens/now_playing.dart';
 import 'common.dart';
+import 'backdrop.dart';
 import 'player_widgets.dart';
 
 void openNowPlaying(BuildContext context) => Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
@@ -32,7 +33,7 @@ class MiniPlayer extends StatelessWidget {
     final player = context.read<PlayerController>();
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       child: GestureDetector(
         onTap: () => openNowPlaying(context),
         onVerticalDragEnd: (d) {
@@ -44,8 +45,7 @@ class MiniPlayer extends StatelessWidget {
           if (v > 400) player.previous();
         },
         child: Glass(
-          radius: 16,
-          opacity: 0.75,
+          radius: 22,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 8, 4, 6),
@@ -72,10 +72,15 @@ class MiniPlayer extends StatelessWidget {
               valueListenable: player.position,
               builder: (context, pos, _) {
                 final d = player.duration.inMilliseconds;
-                return LinearProgressIndicator(
-                  value: d <= 0 ? 0 : (pos.inMilliseconds / d).clamp(0.0, 1.0),
-                  minHeight: 2,
-                  backgroundColor: Colors.transparent,
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  child: LinearProgressIndicator(
+                    value: d <= 0 ? 0 : (pos.inMilliseconds / d).clamp(0.0, 1.0),
+                    minHeight: 2,
+                    borderRadius: BorderRadius.circular(1),
+                    color: scheme.onSurface.withValues(alpha: 0.8),
+                    backgroundColor: scheme.onSurface.withValues(alpha: 0.1),
+                  ),
                 );
               },
             ),
@@ -94,11 +99,12 @@ class DesktopPlayerBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final track = context.select<PlayerController, Track?>((p) => p.current);
     final scheme = Theme.of(context).colorScheme;
-    return Glass(
-      radius: 0,
-      opacity: 0.85,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      child: Glass(
+      radius: 24,
       child: SizedBox(
-        height: 92,
+        height: 84,
         child: Row(children: [
           const SizedBox(width: 12),
           Expanded(
@@ -149,6 +155,7 @@ class DesktopPlayerBar extends StatelessWidget {
           ),
         ]),
       ),
+    ),
     );
   }
 }
@@ -166,7 +173,7 @@ void showQueuePanel(BuildContext context) => showGeneralDialog<void>(
             width: 400,
             child: Material(
               color: Colors.transparent,
-              child: Glass(opacity: 0.92, child: const QueueView()),
+              child: Glass(radius: 24, child: const QueueView()),
             ),
           ),
         ),
@@ -182,7 +189,8 @@ class MiniWindow extends StatelessWidget {
     final track = context.select<PlayerController, Track?>((p) => p.current);
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      body: AdaptiveBackground(
+      body: Backdrop(
+        vivid: true,
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onPanStart: (_) => WindowService.instance.startDrag(),

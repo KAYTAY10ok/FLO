@@ -61,33 +61,42 @@ class Artwork extends StatelessWidget {
   }
 }
 
-/// Surface « verre » : flou + translucidité, désactivable via les réglages.
+/// Surface « liquid glass » : flou, teinte claire translucide, filet lumineux.
 class Glass extends StatelessWidget {
-  const Glass({super.key, required this.child, this.radius = FloTheme.radius, this.padding, this.opacity = 0.6, this.color});
+  const Glass({super.key, required this.child, this.radius = FloTheme.radius, this.padding, this.opacity = 1, this.color});
 
   final Widget child;
   final double radius;
   final EdgeInsetsGeometry? padding;
+
+  /// Intensité de la teinte (0..1).
   final double opacity;
   final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Settings>();
-    final scheme = Theme.of(context).colorScheme;
-    final blur = 24 * s.blurIntensity;
-    final bg = (color ?? scheme.surfaceContainer).withValues(alpha: blur > 0 ? opacity : 0.96);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final blur = 30 * s.blurIntensity;
+    final tint = color ?? (dark ? Colors.white : Colors.white);
+    final solid = blur <= 0;
+    final a = dark ? (solid ? 0.12 : 0.10) : (solid ? 0.9 : 0.6);
     final box = Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: bg,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: scheme.onSurface.withValues(alpha: 0.08)),
+        color: solid && dark ? Theme.of(context).colorScheme.surfaceContainerHigh : null,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [tint.withValues(alpha: a * opacity * 1.4), tint.withValues(alpha: a * opacity * 0.6)],
+        ),
+        border: Border.all(color: Colors.white.withValues(alpha: dark ? 0.14 : 0.5), width: 0.8),
       ),
       // Les ListTile et effets d'encre se peignent sur ce Material transparent.
       child: Material(type: MaterialType.transparency, child: child),
     );
-    if (blur <= 0) return box;
+    if (solid) return box;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: BackdropFilter(filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur), child: box),

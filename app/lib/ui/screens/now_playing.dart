@@ -8,6 +8,7 @@ import '../../core/settings.dart';
 import '../../player/player_controller.dart';
 import '../i18n.dart';
 import '../widgets/common.dart';
+import '../widgets/backdrop.dart';
 import '../widgets/player_widgets.dart';
 import '../widgets/track_tile.dart';
 
@@ -33,7 +34,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     final s = context.watch<Settings>();
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: AdaptiveBackground(
+      body: Backdrop(
+        vivid: true,
         child: SafeArea(
           child: GestureDetector(
             onVerticalDragEnd: (d) {

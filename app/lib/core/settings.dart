@@ -39,7 +39,7 @@ class Settings extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------ Apparence
-  FloThemeMode get themeMode => _enum('themeMode', FloThemeMode.values, FloThemeMode.adaptive);
+  FloThemeMode get themeMode => _enum('themeMode', FloThemeMode.values, FloThemeMode.glass);
   set themeMode(FloThemeMode v) => _set('themeMode', v);
 
   /// Intensité des animations, du flou et des couleurs (0..1).

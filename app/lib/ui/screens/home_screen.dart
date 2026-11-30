@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../../core/library.dart';
 import '../../core/models.dart';
-import '../../core/settings.dart';
 import '../../player/player_controller.dart';
 import '../i18n.dart';
 import '../import_actions.dart';
@@ -29,7 +28,6 @@ class HomeScreen extends StatelessWidget {
     final library = context.watch<Library>();
     final player = context.read<PlayerController>();
     final current = context.select<PlayerController, Track?>((p) => p.current);
-    final recs = context.select<Settings, bool>((s) => s.recommendations);
     final t = Theme.of(context);
     if (library.isEmpty) {
       return Scaffold(
@@ -51,9 +49,10 @@ class HomeScreen extends StatelessWidget {
     return Scaffold(
       body: CustomScrollView(slivers: [
         SliverAppBar.large(
+          backgroundColor: Colors.transparent,
           title: Text(_greeting(context)),
           actions: [
-            Padding(padding: const EdgeInsets.only(right: 16), child: FloLogo(size: 20, color: t.colorScheme.primary)),
+            if (!isDesktopLayout(context)) Padding(padding: const EdgeInsets.only(right: 20), child: FloLogo(size: 18, color: t.colorScheme.onSurface)),
           ],
         ),
         if (current != null)
@@ -95,8 +94,6 @@ class HomeScreen extends StatelessWidget {
             child: Wrap(spacing: 10, runSpacing: 10, children: [
               _QuickChip(icon: Icons.shuffle_rounded, label: context.tr('Mix aléatoire', 'Shuffle mix'), onTap: () => player.playTracks(library.tracks, shuffle: true)),
               _QuickChip(icon: Icons.favorite_rounded, label: context.tr('Favoris', 'Favorites'), onTap: () => openSmartPlaylist(context, SmartPlaylistKind.favorites)),
-              _QuickChip(icon: Icons.trending_up_rounded, label: context.tr('Les plus écoutés', 'Most played'), onTap: () => openSmartPlaylist(context, SmartPlaylistKind.mostPlayed)),
-              if (recs) _QuickChip(icon: Icons.history_rounded, label: context.tr('Pépites oubliées', 'Forgotten gems'), onTap: () => openSmartPlaylist(context, SmartPlaylistKind.forgotten)),
             ]),
           ),
         ),
