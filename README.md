@@ -9,6 +9,8 @@
 | `app/` | L'application Flutter (iOS + Windows) |
 | `docs/` | Cahier de conception (v1.1), spécifications d'écrans, backlog, décisions |
 | `brand/` | Icône et logo FLŌ |
+| `store/` | Fiche Microsoft Store (FR/EN) et captures |
+| `.github/workflows/` | CI (tests) et release (Windows, iOS) |
 
 ## Lancer l'app
 
@@ -28,7 +30,11 @@ Pour signer l'app, ouvre `app/ios/Runner.xcworkspace` dans Xcode et choisis ton 
 cd app && flutter pub get && flutter run -d windows
 ```
 
-Tests : `cd app && flutter test` (37 tests).
+Tests : `cd app && flutter test`.
+
+## Télécharger et publier
+
+Les versions prêtes à installer (installateur Windows, version portable, IPA iOS) sont dans les **Releases** du dépôt. Pour publier une version, sur le Microsoft Store (gratuit) ou sur GitHub, suis [docs/publication.md](docs/publication.md).
 
 ## Architecture (`app/lib`)
 

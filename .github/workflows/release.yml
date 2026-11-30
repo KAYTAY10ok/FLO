@@ -6,6 +6,13 @@ on:
   push:
     tags: ['v*']
     branches: ['claude/**']
+    # Sur les branches, seulement si le code de l'app change
+    # (filtre ignoré pour les étiquettes).
+    paths: ['app/**']
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 permissions:
   contents: write

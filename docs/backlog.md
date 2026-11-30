@@ -28,6 +28,12 @@ Statut : ☑ fait · ◐ partiel · ☐ à faire.
 | Windows : SMTC (touches multimédias), raccourcis clavier | ☑ (à tester sur PC) |
 | Interface FR/EN, onboarding | ☑ |
 | Icône et logo | ☑ `brand/` |
+| Égaliseur personnalisé à 5 bandes | ☑ |
+| Listes intelligentes avec règles (genre, artiste, écoutes, dates, durée, tri, limite) | ☑ |
+| Playlists M3U : import et export | ☑ |
+| Exclure un album entier d'AutoRemix | ☑ |
+| Windows : icône dans la zone de notification | ☑ (à tester sur PC) |
+| Publication : release GitHub automatique, paquet Microsoft Store (MSIX), fiche et captures | ☑ voir `docs/publication.md` |
 
 ## Tests restant à faire sur appareils réels
 
