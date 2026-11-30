@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui';
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -84,7 +85,8 @@ class Backdrop extends StatelessWidget {
     return ColoredBox(
       color: bg,
       child: Stack(fit: StackFit.expand, children: [
-        RepaintBoundary(
+        _ScreenAnchored(
+          screen: MediaQuery.sizeOf(context),
           child: AnimatedSwitcher(
             duration: s.reduceMotion ? Duration.zero : const Duration(milliseconds: 700),
             child: KeyedSubtree(key: ValueKey('$path$ambient$dark$vivid'), child: layer),
@@ -105,4 +107,50 @@ class BackdropPageTransitionsBuilder extends PageTransitionsBuilder {
   @override
   Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) =>
       inner.buildTransitions(route, context, animation, secondaryAnimation, Backdrop(child: child));
+}
+
+/// Dessine son enfant à la taille de l'écran, aligné sur l'écran et non sur
+/// le widget : deux fonds côte à côte (barre latérale + page) se raccordent.
+class _ScreenAnchored extends SingleChildRenderObjectWidget {
+  const _ScreenAnchored({required this.screen, super.child});
+  final Size screen;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderScreenAnchored(screen);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderScreenAnchored renderObject) => renderObject.screen = screen;
+}
+
+class _RenderScreenAnchored extends RenderProxyBox {
+  _RenderScreenAnchored(this._screen);
+  Size _screen;
+  set screen(Size v) {
+    if (v == _screen) return;
+    _screen = v;
+    markNeedsLayout();
+  }
+
+  @override
+  bool get isRepaintBoundary => true;
+
+  @override
+  void performLayout() {
+    child?.layout(BoxConstraints.tight(_screen.isEmpty ? constraints.biggest : _screen));
+    size = constraints.biggest;
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final c = child;
+    if (c == null) return;
+    var origin = Offset.zero;
+    try {
+      origin = localToGlobal(Offset.zero);
+    } catch (_) {}
+    context.pushClipRect(needsCompositing, offset, Offset.zero & size, (ctx, o) => ctx.paintChild(c, o - origin));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) => false;
 }
