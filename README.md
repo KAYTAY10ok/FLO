@@ -1,2 +1,38 @@
 # FLŌ
-**FLŌ** est une application musicale universelle qui réunit toutes tes musiques au même endroit. Écoute hors ligne, transitions intelligentes, importation automatique et interface immersive personnalisable sur tous tes appareils.  **Toute ta musique. Sans frontières. Sans interruption.**
+
+**FLŌ** est une application musicale universelle qui réunit toute ta musique au même endroit : écoute hors ligne, transitions intelligentes (AutoRemix), interface immersive et personnalisable. **Toute ta musique. Sans frontières. Sans interruption.**
+
+## Contenu du dépôt
+
+| Dossier | Contenu |
+|---------|---------|
+| `app/` | L'application Flutter (iOS + Windows) |
+| `docs/` | Cahier de conception (v1.1), spécifications d'écrans, backlog, décisions |
+| `brand/` | Icône et logo FLŌ |
+
+## Lancer l'app
+
+Prérequis : Flutter 3.50 ou plus récent.
+
+**iPhone** (sur le Mac, avec Xcode) :
+
+```bash
+cd app && flutter pub get && flutter run
+```
+
+Pour signer l'app, ouvre `app/ios/Runner.xcworkspace` dans Xcode et choisis ton équipe (Signing & Capabilities). Le bundle ID est `app.flo.music`.
+
+**Windows** (avec Visual Studio 2022 « Desktop C++ » et [Rust/rustup](https://rustup.rs), requis par le plugin des touches multimédias) :
+
+```bash
+cd app && flutter pub get && flutter run -d windows
+```
+
+Tests : `cd app && flutter test` (37 tests).
+
+## Architecture (`app/lib`)
+
+- `core/` : modèles, base SQLite (FTS5), import et tags, bibliothèque, doublons, paroles, palette, réglages
+- `player/` : file d'attente, contrôleur à deux platines (fondu AutoRemix), filtres audio, interface `Deck` (media_kit)
+- `platform/` : commandes système iOS (audio_service et audio_session) et Windows (SMTC), fenêtre et mini-lecteur Windows
+- `ui/` : écrans (accueil, bibliothèque, recherche, lecteur, réglages, statistiques, doublons, onboarding) et composants

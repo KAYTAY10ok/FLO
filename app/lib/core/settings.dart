@@ -1,0 +1,146 @@
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../player/crossfade.dart';
+
+enum FloThemeMode { adaptive, dark, oled, light, glass, system }
+
+enum ImportMode { copy, reference }
+
+enum EqPreset { flat, bass, vocal, treble, rock, electronic, acoustic, night }
+
+/// Réglages persistants. Chaque valeur a un défaut et peut être réinitialisée.
+class Settings extends ChangeNotifier {
+  Settings(this._prefs);
+
+  final SharedPreferences _prefs;
+
+  static Future<Settings> load() async => Settings(await SharedPreferences.getInstance());
+
+  T _enum<T extends Enum>(String key, List<T> values, T def) {
+    final name = _prefs.getString(key);
+    return values.firstWhere((v) => v.name == name, orElse: () => def);
+  }
+
+  Future<void> _set(String key, Object value) async {
+    switch (value) {
+      case bool b:
+        await _prefs.setBool(key, b);
+      case int i:
+        await _prefs.setInt(key, i);
+      case double d:
+        await _prefs.setDouble(key, d);
+      case String s:
+        await _prefs.setString(key, s);
+      case Enum e:
+        await _prefs.setString(key, e.name);
+    }
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------ Apparence
+  FloThemeMode get themeMode => _enum('themeMode', FloThemeMode.values, FloThemeMode.adaptive);
+  set themeMode(FloThemeMode v) => _set('themeMode', v);
+
+  /// Intensité des animations, du flou et des couleurs (0..1).
+  double get animationIntensity => _prefs.getDouble('animationIntensity') ?? 1.0;
+  set animationIntensity(double v) => _set('animationIntensity', v);
+  double get blurIntensity => _prefs.getDouble('blurIntensity') ?? 1.0;
+  set blurIntensity(double v) => _set('blurIntensity', v);
+  double get colorIntensity => _prefs.getDouble('colorIntensity') ?? 1.0;
+  set colorIntensity(double v) => _set('colorIntensity', v);
+  bool get reduceMotion => _prefs.getBool('reduceMotion') ?? false;
+  set reduceMotion(bool v) => _set('reduceMotion', v);
+  double get textScale => _prefs.getDouble('textScale') ?? 1.0;
+  set textScale(double v) => _set('textScale', v);
+
+  /// 'fr', 'en' ou 'system'.
+  String get language => _prefs.getString('language') ?? 'system';
+  set language(String v) => _set('language', v);
+
+  // ---------------------------------------------------------------- Audio
+  RemixMode get remixMode => _enum('remixMode', RemixMode.values, RemixMode.smooth);
+  set remixMode(RemixMode v) => _set('remixMode', v);
+  int get crossfadeSeconds => _prefs.getInt('crossfadeSeconds') ?? 6;
+  set crossfadeSeconds(int v) => _set('crossfadeSeconds', v.clamp(0, 20));
+  bool get normalize => _prefs.getBool('normalize') ?? false;
+  set normalize(bool v) => _set('normalize', v);
+  bool get limiter => _prefs.getBool('limiter') ?? true;
+  set limiter(bool v) => _set('limiter', v);
+  EqPreset get eqPreset => _enum('eqPreset', EqPreset.values, EqPreset.flat);
+  set eqPreset(EqPreset v) => _set('eqPreset', v);
+  bool get smartQueue => _prefs.getBool('smartQueue') ?? true;
+  set smartQueue(bool v) => _set('smartQueue', v);
+  bool get skipMissing => _prefs.getBool('skipMissing') ?? true;
+  set skipMissing(bool v) => _set('skipMissing', v);
+  double get volume => _prefs.getDouble('volume') ?? 1.0;
+  set volume(double v) => _prefs.setDouble('volume', v); // sans notification (fréquent)
+
+  // ------------------------------------------------------------ Bibliothèque
+  ImportMode get importMode =>
+      _enum('importMode', ImportMode.values, defaultTargetPlatform == TargetPlatform.iOS ? ImportMode.copy : ImportMode.reference);
+  set importMode(ImportMode v) => _set('importMode', v);
+  bool get autoGroupDuplicates => _prefs.getBool('autoGroupDuplicates') ?? false;
+  set autoGroupDuplicates(bool v) => _set('autoGroupDuplicates', v);
+
+  // ---------------------------------------------------------- Confidentialité
+  bool get keepHistory => _prefs.getBool('keepHistory') ?? true;
+  set keepHistory(bool v) => _set('keepHistory', v);
+  bool get keepSearchHistory => _prefs.getBool('keepSearchHistory') ?? true;
+  set keepSearchHistory(bool v) => _set('keepSearchHistory', v);
+  bool get recommendations => _prefs.getBool('recommendations') ?? true;
+  set recommendations(bool v) => _set('recommendations', v);
+
+  /// Private Mode : coupe historique, recherches et recommandations.
+  bool get privateMode => !keepHistory && !keepSearchHistory && !recommendations;
+  Future<void> setPrivateMode(bool v) async {
+    await _prefs.setBool('keepHistory', !v);
+    await _prefs.setBool('keepSearchHistory', !v);
+    await _prefs.setBool('recommendations', !v);
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- Windows
+  double get miniPlayerOpacity => _prefs.getDouble('miniPlayerOpacity') ?? 1.0;
+  set miniPlayerOpacity(double v) => _set('miniPlayerOpacity', v.clamp(0.3, 1.0));
+
+  // ----------------------------------------------------------------- Divers
+  bool get onboardingDone => _prefs.getBool('onboardingDone') ?? false;
+  set onboardingDone(bool v) => _set('onboardingDone', v);
+
+  /// État de lecture sauvegardé (JSON).
+  String? get playbackState => _prefs.getString('playbackState');
+  set playbackState(String? v) => v == null ? _prefs.remove('playbackState') : _prefs.setString('playbackState', v);
+
+  static const _sections = {
+    'appearance': ['themeMode', 'animationIntensity', 'blurIntensity', 'colorIntensity', 'reduceMotion', 'textScale', 'language'],
+    'audio': ['remixMode', 'crossfadeSeconds', 'normalize', 'limiter', 'eqPreset', 'smartQueue', 'skipMissing'],
+    'library': ['importMode', 'autoGroupDuplicates'],
+    'privacy': ['keepHistory', 'keepSearchHistory', 'recommendations'],
+    'windows': ['miniPlayerOpacity'],
+  };
+
+  Future<void> resetSection(String section) async {
+    for (final k in _sections[section] ?? const <String>[]) {
+      await _prefs.remove(k);
+    }
+    notifyListeners();
+  }
+
+  /// Export pour la sauvegarde locale.
+  Map<String, Object?> toJson() => {
+        for (final k in _sections.values.expand((e) => e)) k: _prefs.get(k),
+      }..removeWhere((_, v) => v == null);
+
+  Future<void> restoreJson(Map<String, dynamic> json) async {
+    for (final e in json.entries) {
+      if (!_sections.values.any((l) => l.contains(e.key))) continue;
+      final v = e.value;
+      if (v is bool) await _prefs.setBool(e.key, v);
+      if (v is int) await _prefs.setInt(e.key, v);
+      if (v is double) await _prefs.setDouble(e.key, v);
+      if (v is String) await _prefs.setString(e.key, v);
+    }
+    notifyListeners();
+  }
+}
