@@ -1,0 +1,111 @@
+name: Release
+
+# Une étiquette vX.Y.Z construit Windows et iOS puis publie la release GitHub.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: 3.50.1
+
+jobs:
+  windows:
+    name: Windows (installateur, zip, MSIX)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Version
+        id: v
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          "version=$tag" >> $env:GITHUB_OUTPUT
+      - run: flutter pub get
+      - name: Compilation
+        run: flutter build windows --release --build-name=${{ steps.v.outputs.version }}
+      - name: Archive portable
+        run: |
+          New-Item -ItemType Directory -Force -Path ..\dist | Out-Null
+          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath ..\dist\FLO-${{ steps.v.outputs.version }}-windows-x64-portable.zip
+      - name: Installateur (Inno Setup)
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc /DAppVersion=${{ steps.v.outputs.version }} "/DSourceDir=$PWD\build\windows\x64\runner\Release" "/O$PWD\..\dist" windows\installer\flo.iss
+      - name: Paquet MSIX pour le Microsoft Store
+        # Seulement si l'identité Partner Center est enregistrée dans les variables du dépôt.
+        if: ${{ vars.MS_STORE_IDENTITY_NAME != '' && vars.MS_STORE_PUBLISHER != '' }}
+        run: >
+          dart run msix:create --store
+          --identity-name "${{ vars.MS_STORE_IDENTITY_NAME }}"
+          --publisher "${{ vars.MS_STORE_PUBLISHER }}"
+          --publisher-display-name "${{ vars.MS_STORE_PUBLISHER_DISPLAY_NAME }}"
+          --version ${{ steps.v.outputs.version }}.0
+          --output-path ..\dist
+          --output-name FLO-${{ steps.v.outputs.version }}-store
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+
+  ios:
+    name: iOS (IPA non signée)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - name: Compilation (sans signature)
+        run: flutter build ios --release --no-codesign --build-name=${GITHUB_REF_NAME#v}
+      - name: Paquet IPA
+        run: |
+          mkdir -p ../dist/Payload
+          cp -R build/ios/iphoneos/Runner.app ../dist/Payload/
+          cd ../dist && zip -qry "FLO-${GITHUB_REF_NAME#v}-ios-unsigned.ipa" Payload && rm -rf Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: dist/*.ipa
+
+  release:
+    name: Release GitHub
+    needs: [windows, ios]
+    # Publie ce qui a été construit, même si une plateforme a échoué.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Créer la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          notes=docs/release-notes/${GITHUB_REF_NAME}.md
+          [ -f "$notes" ] || notes=/dev/null
+          gh release create "$GITHUB_REF_NAME" dist/* --title "FLŌ ${GITHUB_REF_NAME#v}" --notes-file "$notes"

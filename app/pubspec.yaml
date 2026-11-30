@@ -65,6 +65,7 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.4
+  msix: ^3.18.0
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -120,3 +121,16 @@ flutter_launcher_icons:
     generate: true
     image_path: "assets/app-icon.png"
     icon_size: 256
+
+# Paquet MSIX pour le Microsoft Store (dart run msix:create --store).
+# identity_name, publisher et publisher_display_name viennent de Partner Center
+# (Gestion des produits > Identité du produit) : voir docs/publication.md.
+msix_config:
+  display_name: FLŌ
+  publisher_display_name: FLO
+  identity_name: FLO.Music
+  msix_version: 1.0.0.0
+  logo_path: assets/app-icon.png
+  languages: fr-fr, en-us
+  build_windows: false
+  output_name: FLO-store

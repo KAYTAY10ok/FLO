@@ -28,279 +28,583 @@ class SettingsScreen extends StatelessWidget {
     final s = context.watch<Settings>();
     final library = context.watch<Library>();
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Réglages', 'Settings'), style: Theme.of(context).textTheme.headlineMedium), centerTitle: false),
-      body: ListView(padding: const EdgeInsets.only(bottom: 140), children: [
-        _Section(
-          title: context.tr('Apparence et accessibilité', 'Appearance & accessibility'),
-          section: 'appearance',
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final m in FloThemeMode.values)
-                  ChoiceChip(label: Text(themeName(context, m)), selected: s.themeMode == m, onSelected: (_) => s.themeMode = m),
-              ]),
-            ),
-            _slider(context, context.tr('Animations', 'Animations'), s.animationIntensity, (v) => s.animationIntensity = v),
-            _slider(context, context.tr('Flou', 'Blur'), s.blurIntensity, (v) => s.blurIntensity = v),
-            _slider(context, context.tr('Couleurs adaptatives', 'Adaptive colors'), s.colorIntensity, (v) => s.colorIntensity = v),
-            SwitchListTile(
-              title: Text(context.tr('Réduire les animations', 'Reduce motion')),
-              subtitle: Text(context.tr('Pas de fondu de pochette ni d\'effet de zoom', 'No artwork fade or zoom effects')),
-              value: s.reduceMotion,
-              onChanged: (v) => s.reduceMotion = v,
-            ),
-            ListTile(
-              title: Text(context.tr('Taille du texte', 'Text size')),
-              subtitle: Slider(value: s.textScale, min: 0.85, max: 1.4, divisions: 11, label: '${(s.textScale * 100).round()} %', onChanged: (v) => s.textScale = v),
-            ),
-            ListTile(
-              title: Text(context.tr('Langue', 'Language')),
-              trailing: DropdownButton<String>(
-                value: s.language,
-                underline: const SizedBox(),
-                items: [
-                  DropdownMenuItem(value: 'system', child: Text(context.tr('Système', 'System'))),
-                  const DropdownMenuItem(value: 'fr', child: Text('Français')),
-                  const DropdownMenuItem(value: 'en', child: Text('English')),
-                ],
-                onChanged: (v) => s.language = v ?? 'system',
-              ),
-            ),
-          ],
+      appBar: AppBar(
+        title: Text(
+          context.tr('Réglages', 'Settings'),
+          style: Theme.of(context).textTheme.headlineMedium,
         ),
-        _Section(
-          title: context.tr('Audio et AutoRemix', 'Audio & AutoRemix'),
-          section: 'audio',
-          children: [
-            ListTile(
-              title: const Text('AutoRemix'),
-              subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s.remixMode == RemixMode.smooth
-                    ? context.tr('Smooth : fondu enchaîné de ${s.crossfadeSeconds} s', 'Smooth: ${s.crossfadeSeconds}s crossfade')
-                    : context.tr('Original : lecture classique, sans blanc', 'Original: classic gapless playback')),
-                const SizedBox(height: 8),
-                SegmentedButton<RemixMode>(
-                  showSelectedIcon: false,
-                  segments: const [ButtonSegment(value: RemixMode.original, label: Text('Original')), ButtonSegment(value: RemixMode.smooth, label: Text('Smooth'))],
-                  selected: {s.remixMode},
-                  onSelectionChanged: (v) => s.remixMode = v.first,
-                ),
-              ]),
-            ),
-            ListTile(
-              title: Text(context.tr('Durée du fondu', 'Crossfade length')),
-              subtitle: Slider(
-                value: s.crossfadeSeconds.toDouble(),
-                max: 20,
-                divisions: 20,
-                label: '${s.crossfadeSeconds} s',
-                onChanged: s.remixMode == RemixMode.smooth ? (v) => s.crossfadeSeconds = v.round() : null,
-              ),
-              trailing: Text('${s.crossfadeSeconds} s'),
-            ),
-            ListTile(
-              title: Text(context.tr('Égaliseur', 'Equalizer')),
-              trailing: DropdownButton<EqPreset>(
-                value: s.eqPreset,
-                underline: const SizedBox(),
-                items: [for (final e in EqPreset.values) DropdownMenuItem(value: e, child: Text(eqName(context, e)))],
-                onChanged: (v) {
-                  final preset = v ?? EqPreset.flat;
-                  // Passer en personnalisé part des réglages du préréglage courant.
-                  if (preset == EqPreset.custom && s.eqPreset != EqPreset.custom) {
-                    s.customEq = List.of(AudioFilters.presets[s.eqPreset] ?? const [0, 0, 0, 0, 0]);
-                  }
-                  s.eqPreset = preset;
-                },
-              ),
-            ),
-            if (s.eqPreset == EqPreset.custom) const _EqBands(),
-            SwitchListTile(
-              title: Text(context.tr('Normalisation du volume', 'Volume normalization')),
-              subtitle: Text(context.tr('Égalise le volume perçu entre les titres', 'Evens out loudness between tracks')),
-              value: s.normalize,
-              onChanged: (v) => s.normalize = v,
-            ),
-            SwitchListTile(
-              title: Text(context.tr('Limiteur anti-saturation', 'Anti-clipping limiter')),
-              value: s.limiter,
-              onChanged: (v) => s.limiter = v,
-            ),
-            SwitchListTile(
-              title: const Text('Smart Queue'),
-              subtitle: Text(context.tr('À la fin de la file, continuer avec des titres proches', 'When the queue ends, continue with similar tracks')),
-              value: s.smartQueue,
-              onChanged: (v) => s.smartQueue = v,
-            ),
-            SwitchListTile(
-              title: Text(context.tr('Ignorer les fichiers introuvables', 'Skip missing files')),
-              value: s.skipMissing,
-              onChanged: (v) => s.skipMissing = v,
-            ),
-          ],
-        ),
-        _Section(
-          title: context.tr('Bibliothèque et stockage', 'Library & storage'),
-          section: 'library',
-          children: [
-            if (!Platform.isIOS)
-              ListTile(
-                title: Text(context.tr('À l\'import', 'On import')),
-                subtitle: SegmentedButton<ImportMode>(
-                  showSelectedIcon: false,
-                  segments: [
-                    ButtonSegment(value: ImportMode.reference, label: Text(context.tr('Référencer', 'Reference'))),
-                    ButtonSegment(value: ImportMode.copy, label: Text(context.tr('Copier', 'Copy'))),
-                  ],
-                  selected: {s.importMode},
-                  onSelectionChanged: (v) => s.importMode = v.first,
-                ),
-              ),
-            if (!Platform.isIOS) ...[
-              ListTile(
-                leading: const Icon(Icons.create_new_folder_outlined),
-                title: Text(context.tr('Ajouter un dossier suivi', 'Add a watched folder')),
-                onTap: () => importFolder(context),
-              ),
-              for (final f in library.watchedFolders)
-                ListTile(
-                  leading: const Icon(Icons.folder_rounded),
-                  title: Text(f, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  trailing: IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => library.removeWatchedFolder(f)),
-                ),
-            ] else
-              ListTile(
-                leading: const Icon(Icons.folder_shared_rounded),
-                title: Text(context.tr('Dossier FLŌ dans l\'app Fichiers', 'FLŌ folder in the Files app')),
-                subtitle: Text(context.tr('Dépose des fichiers dans « Sur mon iPhone › FLŌ » ou via le Finder, puis réanalyse.',
-                    'Drop files into “On My iPhone › FLŌ” or via Finder, then rescan.')),
-              ),
-            ListTile(leading: const Icon(Icons.refresh_rounded), title: Text(context.tr('Réanalyser maintenant', 'Rescan now')), onTap: () => rescanLibrary(context)),
-            SwitchListTile(
-              title: Text(context.tr('Regrouper automatiquement les doublons évidents', 'Auto-group obvious duplicates')),
-              subtitle: Text(context.tr('Non destructif, annulable', 'Non-destructive, undoable')),
-              value: s.autoGroupDuplicates,
-              onChanged: (v) => s.autoGroupDuplicates = v,
-            ),
-            ListTile(leading: const Icon(Icons.layers_rounded), title: Text(context.tr('Gérer les doublons', 'Manage duplicates')), onTap: () => pushPage(context, const DuplicatesScreen())),
-            Builder(builder: (context) {
-              final (music, art) = library.storageUsage();
-              final missing = library.missingFiles();
-              return Column(children: [
-                ListTile(
-                  leading: const Icon(Icons.storage_rounded),
-                  title: Text(context.tr('Espace utilisé', 'Storage used')),
-                  subtitle: Text(context.tr('Copies FLŌ : ${formatBytes(music)} · Pochettes : ${formatBytes(art)}', 'FLŌ copies: ${formatBytes(music)} · Artwork: ${formatBytes(art)}')),
-                  trailing: TextButton(
-                    onPressed: () {
-                      final n = library.cleanArtworkCache();
-                      showSnack(context, context.tr('$n pochette(s) inutilisée(s) supprimée(s)', '$n unused artwork file(s) removed'));
-                    },
-                    child: Text(context.tr('Nettoyer', 'Clean')),
-                  ),
-                ),
-                if (missing.isNotEmpty)
-                  ListTile(
-                    leading: Icon(Icons.link_off_rounded, color: Theme.of(context).colorScheme.error),
-                    title: Text(context.tr('${missing.length} fichier(s) introuvable(s)', '${missing.length} missing file(s)')),
-                    subtitle: Text(context.tr('Déplacés ou supprimés hors de FLŌ', 'Moved or deleted outside FLŌ')),
-                    trailing: TextButton(onPressed: () => library.remove(missing), child: Text(context.tr('Retirer', 'Remove'))),
-                  ),
-              ]);
-            }),
-          ],
-        ),
-        _Section(
-          title: context.tr('Confidentialité', 'Privacy'),
-          section: 'privacy',
-          children: [
-            SwitchListTile(
-              title: const Text('Private Mode'),
-              subtitle: Text(context.tr('Aucun historique, aucune recommandation', 'No history, no recommendations')),
-              value: s.privateMode,
-              onChanged: s.setPrivateMode,
-            ),
-            SwitchListTile(title: Text(context.tr('Historique d\'écoute', 'Listening history')), value: s.keepHistory, onChanged: (v) => s.keepHistory = v),
-            SwitchListTile(title: Text(context.tr('Historique de recherche', 'Search history')), value: s.keepSearchHistory, onChanged: (v) => s.keepSearchHistory = v),
-            SwitchListTile(title: Text(context.tr('Recommandations', 'Recommendations')), value: s.recommendations, onChanged: (v) => s.recommendations = v),
-            ListTile(
-              leading: const Icon(Icons.delete_sweep_outlined),
-              title: Text(context.tr('Effacer l\'historique', 'Clear history')),
-              onTap: () {
-                library.clearHistory();
-                library.clearSearches();
-                showSnack(context, context.tr('Historique effacé', 'History cleared'));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.shield_outlined),
-              title: Text(context.tr('Aucune télémétrie', 'No telemetry')),
-              subtitle: Text(context.tr('FLŌ fonctionne entièrement sur cet appareil. Aucune donnée n\'est envoyée.', 'FLŌ runs entirely on this device. No data is sent.')),
-            ),
-          ],
-        ),
-        if (WindowService.instance.supported)
-          _Section(
-            title: 'Windows',
-            section: 'windows',
+        centerTitle: false,
+      ),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 860),
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 140),
             children: [
-              ListTile(
-                title: Text(context.tr('Transparence du mini-lecteur', 'Mini player opacity')),
-                subtitle: Slider(value: s.miniPlayerOpacity, min: 0.3, max: 1, onChanged: (v) {
-                  s.miniPlayerOpacity = v;
-                  WindowService.instance.setOpacity(v);
-                }),
+              _Section(
+                title: context.tr(
+                  'Apparence et accessibilité',
+                  'Appearance & accessibility',
+                ),
+                section: 'appearance',
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final m in FloThemeMode.values)
+                          ChoiceChip(
+                            label: Text(themeName(context, m)),
+                            selected: s.themeMode == m,
+                            onSelected: (_) => s.themeMode = m,
+                          ),
+                      ],
+                    ),
+                  ),
+                  _slider(
+                    context,
+                    context.tr('Animations', 'Animations'),
+                    s.animationIntensity,
+                    (v) => s.animationIntensity = v,
+                  ),
+                  _slider(
+                    context,
+                    context.tr('Flou', 'Blur'),
+                    s.blurIntensity,
+                    (v) => s.blurIntensity = v,
+                  ),
+                  _slider(
+                    context,
+                    context.tr('Couleurs adaptatives', 'Adaptive colors'),
+                    s.colorIntensity,
+                    (v) => s.colorIntensity = v,
+                  ),
+                  SwitchListTile(
+                    title: Text(
+                      context.tr('Réduire les animations', 'Reduce motion'),
+                    ),
+                    subtitle: Text(
+                      context.tr(
+                        'Pas de fondu de pochette ni d\'effet de zoom',
+                        'No artwork fade or zoom effects',
+                      ),
+                    ),
+                    value: s.reduceMotion,
+                    onChanged: (v) => s.reduceMotion = v,
+                  ),
+                  ListTile(
+                    title: Text(context.tr('Taille du texte', 'Text size')),
+                    subtitle: Slider(
+                      value: s.textScale,
+                      min: 0.85,
+                      max: 1.4,
+                      divisions: 11,
+                      label: '${(s.textScale * 100).round()} %',
+                      onChanged: (v) => s.textScale = v,
+                    ),
+                  ),
+                  ListTile(
+                    title: Text(context.tr('Langue', 'Language')),
+                    trailing: DropdownButton<String>(
+                      value: s.language,
+                      underline: const SizedBox(),
+                      items: [
+                        DropdownMenuItem(
+                          value: 'system',
+                          child: Text(context.tr('Système', 'System')),
+                        ),
+                        const DropdownMenuItem(
+                          value: 'fr',
+                          child: Text('Français'),
+                        ),
+                        const DropdownMenuItem(
+                          value: 'en',
+                          child: Text('English'),
+                        ),
+                      ],
+                      onChanged: (v) => s.language = v ?? 'system',
+                    ),
+                  ),
+                ],
               ),
-              ListTile(
-                leading: const Icon(Icons.keyboard_rounded),
-                title: Text(context.tr('Raccourcis clavier', 'Keyboard shortcuts')),
-                subtitle: const Text('Espace / Space · Ctrl+→ · Ctrl+← · Ctrl+F · Ctrl+L · Ctrl+Maj+M · Ctrl+↑/↓'),
+              _Section(
+                title: context.tr('Audio et AutoRemix', 'Audio & AutoRemix'),
+                section: 'audio',
+                children: [
+                  ListTile(
+                    title: const Text('AutoRemix'),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.remixMode == RemixMode.smooth
+                              ? context.tr(
+                                  'Smooth : fondu enchaîné de ${s.crossfadeSeconds} s',
+                                  'Smooth: ${s.crossfadeSeconds}s crossfade',
+                                )
+                              : context.tr(
+                                  'Original : lecture classique, sans blanc',
+                                  'Original: classic gapless playback',
+                                ),
+                        ),
+                        const SizedBox(height: 8),
+                        SegmentedButton<RemixMode>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(
+                              value: RemixMode.original,
+                              label: Text('Original'),
+                            ),
+                            ButtonSegment(
+                              value: RemixMode.smooth,
+                              label: Text('Smooth'),
+                            ),
+                          ],
+                          selected: {s.remixMode},
+                          onSelectionChanged: (v) => s.remixMode = v.first,
+                        ),
+                      ],
+                    ),
+                  ),
+                  ListTile(
+                    title: Text(
+                      context.tr('Durée du fondu', 'Crossfade length'),
+                    ),
+                    subtitle: Slider(
+                      value: s.crossfadeSeconds.toDouble(),
+                      max: 20,
+                      divisions: 20,
+                      label: '${s.crossfadeSeconds} s',
+                      onChanged: s.remixMode == RemixMode.smooth
+                          ? (v) => s.crossfadeSeconds = v.round()
+                          : null,
+                    ),
+                    trailing: Text('${s.crossfadeSeconds} s'),
+                  ),
+                  ListTile(
+                    title: Text(context.tr('Égaliseur', 'Equalizer')),
+                    trailing: DropdownButton<EqPreset>(
+                      value: s.eqPreset,
+                      underline: const SizedBox(),
+                      items: [
+                        for (final e in EqPreset.values)
+                          DropdownMenuItem(
+                            value: e,
+                            child: Text(eqName(context, e)),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        final preset = v ?? EqPreset.flat;
+                        // Passer en personnalisé part des réglages du préréglage courant.
+                        if (preset == EqPreset.custom &&
+                            s.eqPreset != EqPreset.custom) {
+                          s.customEq = List.of(
+                            AudioFilters.presets[s.eqPreset] ??
+                                const [0, 0, 0, 0, 0],
+                          );
+                        }
+                        s.eqPreset = preset;
+                      },
+                    ),
+                  ),
+                  if (s.eqPreset == EqPreset.custom) const _EqBands(),
+                  SwitchListTile(
+                    title: Text(
+                      context.tr(
+                        'Normalisation du volume',
+                        'Volume normalization',
+                      ),
+                    ),
+                    subtitle: Text(
+                      context.tr(
+                        'Égalise le volume perçu entre les titres',
+                        'Evens out loudness between tracks',
+                      ),
+                    ),
+                    value: s.normalize,
+                    onChanged: (v) => s.normalize = v,
+                  ),
+                  SwitchListTile(
+                    title: Text(
+                      context.tr(
+                        'Limiteur anti-saturation',
+                        'Anti-clipping limiter',
+                      ),
+                    ),
+                    value: s.limiter,
+                    onChanged: (v) => s.limiter = v,
+                  ),
+                  SwitchListTile(
+                    title: const Text('Smart Queue'),
+                    subtitle: Text(
+                      context.tr(
+                        'À la fin de la file, continuer avec des titres proches',
+                        'When the queue ends, continue with similar tracks',
+                      ),
+                    ),
+                    value: s.smartQueue,
+                    onChanged: (v) => s.smartQueue = v,
+                  ),
+                  SwitchListTile(
+                    title: Text(
+                      context.tr(
+                        'Ignorer les fichiers introuvables',
+                        'Skip missing files',
+                      ),
+                    ),
+                    value: s.skipMissing,
+                    onChanged: (v) => s.skipMissing = v,
+                  ),
+                ],
+              ),
+              _Section(
+                title: context.tr(
+                  'Bibliothèque et stockage',
+                  'Library & storage',
+                ),
+                section: 'library',
+                children: [
+                  if (!Platform.isIOS)
+                    ListTile(
+                      title: Text(context.tr('À l\'import', 'On import')),
+                      subtitle: SegmentedButton<ImportMode>(
+                        showSelectedIcon: false,
+                        segments: [
+                          ButtonSegment(
+                            value: ImportMode.reference,
+                            label: Text(context.tr('Référencer', 'Reference')),
+                          ),
+                          ButtonSegment(
+                            value: ImportMode.copy,
+                            label: Text(context.tr('Copier', 'Copy')),
+                          ),
+                        ],
+                        selected: {s.importMode},
+                        onSelectionChanged: (v) => s.importMode = v.first,
+                      ),
+                    ),
+                  if (!Platform.isIOS) ...[
+                    ListTile(
+                      leading: const Icon(Icons.create_new_folder_outlined),
+                      title: Text(
+                        context.tr(
+                          'Ajouter un dossier suivi',
+                          'Add a watched folder',
+                        ),
+                      ),
+                      onTap: () => importFolder(context),
+                    ),
+                    for (final f in library.watchedFolders)
+                      ListTile(
+                        leading: const Icon(Icons.folder_rounded),
+                        title: Text(
+                          f,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => library.removeWatchedFolder(f),
+                        ),
+                      ),
+                  ] else
+                    ListTile(
+                      leading: const Icon(Icons.folder_shared_rounded),
+                      title: Text(
+                        context.tr(
+                          'Dossier FLŌ dans l\'app Fichiers',
+                          'FLŌ folder in the Files app',
+                        ),
+                      ),
+                      subtitle: Text(
+                        context.tr(
+                          'Dépose des fichiers dans « Sur mon iPhone › FLŌ » ou via le Finder, puis réanalyse.',
+                          'Drop files into “On My iPhone › FLŌ” or via Finder, then rescan.',
+                        ),
+                      ),
+                    ),
+                  ListTile(
+                    leading: const Icon(Icons.refresh_rounded),
+                    title: Text(
+                      context.tr('Réanalyser maintenant', 'Rescan now'),
+                    ),
+                    onTap: () => rescanLibrary(context),
+                  ),
+                  SwitchListTile(
+                    title: Text(
+                      context.tr(
+                        'Regrouper automatiquement les doublons évidents',
+                        'Auto-group obvious duplicates',
+                      ),
+                    ),
+                    subtitle: Text(
+                      context.tr(
+                        'Non destructif, annulable',
+                        'Non-destructive, undoable',
+                      ),
+                    ),
+                    value: s.autoGroupDuplicates,
+                    onChanged: (v) => s.autoGroupDuplicates = v,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.layers_rounded),
+                    title: Text(
+                      context.tr('Gérer les doublons', 'Manage duplicates'),
+                    ),
+                    onTap: () => pushPage(context, const DuplicatesScreen()),
+                  ),
+                  Builder(
+                    builder: (context) {
+                      final (music, art) = library.storageUsage();
+                      final missing = library.missingFiles();
+                      return Column(
+                        children: [
+                          ListTile(
+                            leading: const Icon(Icons.storage_rounded),
+                            title: Text(
+                              context.tr('Espace utilisé', 'Storage used'),
+                            ),
+                            subtitle: Text(
+                              context.tr(
+                                'Copies FLŌ : ${formatBytes(music)} · Pochettes : ${formatBytes(art)}',
+                                'FLŌ copies: ${formatBytes(music)} · Artwork: ${formatBytes(art)}',
+                              ),
+                            ),
+                            trailing: TextButton(
+                              onPressed: () {
+                                final n = library.cleanArtworkCache();
+                                showSnack(
+                                  context,
+                                  context.tr(
+                                    '$n pochette(s) inutilisée(s) supprimée(s)',
+                                    '$n unused artwork file(s) removed',
+                                  ),
+                                );
+                              },
+                              child: Text(context.tr('Nettoyer', 'Clean')),
+                            ),
+                          ),
+                          if (missing.isNotEmpty)
+                            ListTile(
+                              leading: Icon(
+                                Icons.link_off_rounded,
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                              title: Text(
+                                context.tr(
+                                  '${missing.length} fichier(s) introuvable(s)',
+                                  '${missing.length} missing file(s)',
+                                ),
+                              ),
+                              subtitle: Text(
+                                context.tr(
+                                  'Déplacés ou supprimés hors de FLŌ',
+                                  'Moved or deleted outside FLŌ',
+                                ),
+                              ),
+                              trailing: TextButton(
+                                onPressed: () => library.remove(missing),
+                                child: Text(context.tr('Retirer', 'Remove')),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+              _Section(
+                title: context.tr('Confidentialité', 'Privacy'),
+                section: 'privacy',
+                children: [
+                  SwitchListTile(
+                    title: const Text('Private Mode'),
+                    subtitle: Text(
+                      context.tr(
+                        'Aucun historique, aucune recommandation',
+                        'No history, no recommendations',
+                      ),
+                    ),
+                    value: s.privateMode,
+                    onChanged: s.setPrivateMode,
+                  ),
+                  SwitchListTile(
+                    title: Text(
+                      context.tr('Historique d\'écoute', 'Listening history'),
+                    ),
+                    value: s.keepHistory,
+                    onChanged: (v) => s.keepHistory = v,
+                  ),
+                  SwitchListTile(
+                    title: Text(
+                      context.tr('Historique de recherche', 'Search history'),
+                    ),
+                    value: s.keepSearchHistory,
+                    onChanged: (v) => s.keepSearchHistory = v,
+                  ),
+                  SwitchListTile(
+                    title: Text(
+                      context.tr('Recommandations', 'Recommendations'),
+                    ),
+                    value: s.recommendations,
+                    onChanged: (v) => s.recommendations = v,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.delete_sweep_outlined),
+                    title: Text(
+                      context.tr('Effacer l\'historique', 'Clear history'),
+                    ),
+                    onTap: () {
+                      library.clearHistory();
+                      library.clearSearches();
+                      showSnack(
+                        context,
+                        context.tr('Historique effacé', 'History cleared'),
+                      );
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.shield_outlined),
+                    title: Text(
+                      context.tr('Aucune télémétrie', 'No telemetry'),
+                    ),
+                    subtitle: Text(
+                      context.tr(
+                        'FLŌ fonctionne entièrement sur cet appareil. Aucune donnée n\'est envoyée.',
+                        'FLŌ runs entirely on this device. No data is sent.',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (WindowService.instance.supported)
+                _Section(
+                  title: 'Windows',
+                  section: 'windows',
+                  children: [
+                    ListTile(
+                      title: Text(
+                        context.tr(
+                          'Transparence du mini-lecteur',
+                          'Mini player opacity',
+                        ),
+                      ),
+                      subtitle: Slider(
+                        value: s.miniPlayerOpacity,
+                        min: 0.3,
+                        max: 1,
+                        onChanged: (v) {
+                          s.miniPlayerOpacity = v;
+                          WindowService.instance.setOpacity(v);
+                        },
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.keyboard_rounded),
+                      title: Text(
+                        context.tr('Raccourcis clavier', 'Keyboard shortcuts'),
+                      ),
+                      subtitle: const Text(
+                        'Espace / Space · Ctrl+→ · Ctrl+← · Ctrl+F · Ctrl+L · Ctrl+Maj+M · Ctrl+↑/↓',
+                      ),
+                    ),
+                  ],
+                ),
+              _Section(
+                title: context.tr('Sauvegarde', 'Backup'),
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.upload_file_rounded),
+                    title: Text(
+                      context.tr('Exporter la bibliothèque', 'Export library'),
+                    ),
+                    subtitle: Text(
+                      context.tr(
+                        'Favoris, playlists, compteurs et réglages (JSON)',
+                        'Favorites, playlists, counts and settings (JSON)',
+                      ),
+                    ),
+                    onTap: () => _export(context, library),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.download_rounded),
+                    title: Text(
+                      context.tr(
+                        'Restaurer une sauvegarde',
+                        'Restore a backup',
+                      ),
+                    ),
+                    onTap: () => _import(context, library),
+                  ),
+                ],
+              ),
+              _Section(
+                title: context.tr('À propos', 'About'),
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.insights_rounded),
+                    title: Text(
+                      context.tr('Statistiques d\'écoute', 'Listening stats'),
+                    ),
+                    onTap: () => pushPage(context, const StatsScreen()),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.auto_stories_outlined),
+                    title: Text(
+                      context.tr(
+                        'Revoir l\'introduction',
+                        'Replay introduction',
+                      ),
+                    ),
+                    onTap: () => pushRoot(
+                      context,
+                      const OnboardingScreen(),
+                      fullscreenDialog: true,
+                    ),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.info_outline_rounded),
+                    title: const Text('FLŌ'),
+                    subtitle: Text(
+                      context.tr(
+                        'Toute ta musique. Sans frontières. Sans interruption.',
+                        'All your music. No borders. No interruptions.',
+                      ),
+                    ),
+                    onTap: () => showLicensePage(
+                      context: context,
+                      applicationName: 'FLŌ',
+                      applicationVersion: '0.1.0',
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-        _Section(
-          title: context.tr('Sauvegarde', 'Backup'),
-          children: [
-            ListTile(
-              leading: const Icon(Icons.upload_file_rounded),
-              title: Text(context.tr('Exporter la bibliothèque', 'Export library')),
-              subtitle: Text(context.tr('Favoris, playlists, compteurs et réglages (JSON)', 'Favorites, playlists, counts and settings (JSON)')),
-              onTap: () => _export(context, library),
-            ),
-            ListTile(
-              leading: const Icon(Icons.download_rounded),
-              title: Text(context.tr('Restaurer une sauvegarde', 'Restore a backup')),
-              onTap: () => _import(context, library),
-            ),
-          ],
         ),
-        _Section(
-          title: context.tr('À propos', 'About'),
-          children: [
-            ListTile(leading: const Icon(Icons.insights_rounded), title: Text(context.tr('Statistiques d\'écoute', 'Listening stats')), onTap: () => pushPage(context, const StatsScreen())),
-            ListTile(
-              leading: const Icon(Icons.auto_stories_outlined),
-              title: Text(context.tr('Revoir l\'introduction', 'Replay introduction')),
-              onTap: () => pushRoot(context, const OnboardingScreen(), fullscreenDialog: true),
-            ),
-            ListTile(
-              leading: const Icon(Icons.info_outline_rounded),
-              title: const Text('FLŌ'),
-              subtitle: Text(context.tr('Toute ta musique. Sans frontières. Sans interruption.', 'All your music. No borders. No interruptions.')),
-              onTap: () => showLicensePage(context: context, applicationName: 'FLŌ', applicationVersion: '0.1.0'),
-            ),
-          ],
-        ),
-      ]),
+      ),
     );
   }
 
-  Widget _slider(BuildContext context, String label, double value, ValueChanged<double> onChanged) => ListTile(
-        title: Text(label),
-        subtitle: Slider(value: value, onChanged: onChanged),
-        trailing: SizedBox(width: 44, child: Text('${(value * 100).round()} %', textAlign: TextAlign.end)),
-      );
+  Widget _slider(
+    BuildContext context,
+    String label,
+    double value,
+    ValueChanged<double> onChanged,
+  ) => ListTile(
+    title: Text(label),
+    subtitle: Slider(value: value, onChanged: onChanged),
+    trailing: SizedBox(
+      width: 44,
+      child: Text('${(value * 100).round()} %', textAlign: TextAlign.end),
+    ),
+  );
 
   Future<void> _export(BuildContext context, Library library) async {
     final json = library.exportJson();
@@ -312,21 +616,39 @@ class SettingsScreen extends StatelessWidget {
         mimeType: 'application/json',
         dialogTitle: context.tr('Exporter la bibliothèque', 'Export library'),
       );
-      if (uri != null && context.mounted) showSnack(context, context.tr('Sauvegarde exportée', 'Backup exported'));
+      if (uri != null && context.mounted) {
+        showSnack(
+          context,
+          context.tr('Sauvegarde exportée', 'Backup exported'),
+        );
+      }
     } catch (e) {
       if (context.mounted) showSnack(context, '$e');
     }
   }
 
   Future<void> _import(BuildContext context, Library library) async {
-    final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['json']);
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+    );
     final path = files.firstOrNull?.path;
     if (path == null) return;
     try {
       final n = await library.importJson(await File(path).readAsString());
-      if (context.mounted) showSnack(context, context.tr('$n titre(s) restauré(s)', '$n track(s) restored'));
+      if (context.mounted) {
+        showSnack(
+          context,
+          context.tr('$n titre(s) restauré(s)', '$n track(s) restored'),
+        );
+      }
     } catch (e) {
-      if (context.mounted) showSnack(context, context.tr('Sauvegarde invalide : $e', 'Invalid backup: $e'));
+      if (context.mounted) {
+        showSnack(
+          context,
+          context.tr('Sauvegarde invalide : $e', 'Invalid backup: $e'),
+        );
+      }
     }
   }
 }
@@ -342,46 +664,59 @@ class _Section extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
       child: Card(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 0),
-            child: Row(children: [
-              Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Theme.of(context).colorScheme.primary))),
-              if (section != null)
-                TextButton(
-                  onPressed: () => context.read<Settings>().resetSection(section!),
-                  child: Text(context.tr('Réinitialiser', 'Reset')),
-                ),
-            ]),
-          ),
-          ...children,
-          const SizedBox(height: 8),
-        ]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                  if (section != null)
+                    TextButton(
+                      onPressed: () =>
+                          context.read<Settings>().resetSection(section!),
+                      child: Text(context.tr('Réinitialiser', 'Reset')),
+                    ),
+                ],
+              ),
+            ),
+            ...children,
+            const SizedBox(height: 8),
+          ],
+        ),
       ),
     );
   }
 }
 
 String themeName(BuildContext context, FloThemeMode m) => switch (m) {
-      FloThemeMode.adaptive => context.tr('Adaptatif', 'Adaptive'),
-      FloThemeMode.dark => context.tr('Sombre', 'Dark'),
-      FloThemeMode.oled => 'OLED',
-      FloThemeMode.light => context.tr('Clair', 'Light'),
-      FloThemeMode.glass => context.tr('Verre', 'Glass'),
-      FloThemeMode.system => context.tr('Système', 'System'),
-    };
+  FloThemeMode.adaptive => context.tr('Adaptatif', 'Adaptive'),
+  FloThemeMode.dark => context.tr('Sombre', 'Dark'),
+  FloThemeMode.oled => 'OLED',
+  FloThemeMode.light => context.tr('Clair', 'Light'),
+  FloThemeMode.glass => context.tr('Verre', 'Glass'),
+  FloThemeMode.system => context.tr('Système', 'System'),
+};
 
 String eqName(BuildContext context, EqPreset e) => switch (e) {
-      EqPreset.flat => context.tr('Neutre', 'Flat'),
-      EqPreset.bass => context.tr('Basses+', 'Bass boost'),
-      EqPreset.vocal => context.tr('Voix', 'Vocal'),
-      EqPreset.treble => context.tr('Aigus+', 'Treble boost'),
-      EqPreset.rock => 'Rock',
-      EqPreset.electronic => context.tr('Électro', 'Electronic'),
-      EqPreset.acoustic => context.tr('Acoustique', 'Acoustic'),
-      EqPreset.night => context.tr('Nuit (doux)', 'Night (soft)'),
-      EqPreset.custom => context.tr('Personnalisé', 'Custom'),
-    };
+  EqPreset.flat => context.tr('Neutre', 'Flat'),
+  EqPreset.bass => context.tr('Basses+', 'Bass boost'),
+  EqPreset.vocal => context.tr('Voix', 'Vocal'),
+  EqPreset.treble => context.tr('Aigus+', 'Treble boost'),
+  EqPreset.rock => 'Rock',
+  EqPreset.electronic => context.tr('Électro', 'Electronic'),
+  EqPreset.acoustic => context.tr('Acoustique', 'Acoustic'),
+  EqPreset.night => context.tr('Nuit (doux)', 'Night (soft)'),
+  EqPreset.custom => context.tr('Personnalisé', 'Custom'),
+};
 
 /// Égaliseur personnalisé : une glissière verticale par bande, de -12 à +12 dB.
 class _EqBands extends StatelessWidget {
@@ -396,31 +731,44 @@ class _EqBands extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       child: SizedBox(
         height: 190,
-        child: Row(children: [
-          for (var i = 0; i < gains.length; i++)
-            Expanded(
-              child: Column(children: [
-                Text('${gains[i] > 0 ? '+' : ''}${gains[i].toStringAsFixed(0)}', style: t.textTheme.labelSmall),
-                Expanded(
-                  child: RotatedBox(
-                    quarterTurns: 3,
-                    child: Slider(
-                      value: gains[i],
-                      min: -12,
-                      max: 12,
-                      divisions: 24,
-                      semanticFormatterCallback: (v) => '${AudioFilters.bandLabels[i]} : ${v.toStringAsFixed(0)} dB',
-                      onChanged: (v) {
-                        final next = List.of(gains)..[i] = v;
-                        s.customEq = next;
-                      },
+        child: Row(
+          children: [
+            for (var i = 0; i < gains.length; i++)
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(
+                      '${gains[i] > 0 ? '+' : ''}${gains[i].toStringAsFixed(0)}',
+                      style: t.textTheme.labelSmall,
                     ),
-                  ),
+                    Expanded(
+                      child: RotatedBox(
+                        quarterTurns: 3,
+                        child: Slider(
+                          value: gains[i],
+                          min: -12,
+                          max: 12,
+                          divisions: 24,
+                          semanticFormatterCallback: (v) =>
+                              '${AudioFilters.bandLabels[i]} : ${v.toStringAsFixed(0)} dB',
+                          onChanged: (v) {
+                            final next = List.of(gains)..[i] = v;
+                            s.customEq = next;
+                          },
+                        ),
+                      ),
+                    ),
+                    Text(
+                      AudioFilters.bandLabels[i],
+                      style: t.textTheme.labelSmall?.copyWith(
+                        color: t.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
-                Text(AudioFilters.bandLabels[i], style: t.textTheme.labelSmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-              ]),
-            ),
-        ]),
+              ),
+          ],
+        ),
       ),
     );
   }
