@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/library.dart';
 import '../../core/settings.dart';
+import '../../core/storage.dart';
 import '../../platform/window_service.dart';
 import '../../player/audio_filters.dart';
 import '../../player/crossfade.dart';
@@ -359,6 +360,7 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     onTap: () => pushPage(context, const DuplicatesScreen()),
                   ),
+                  const _StorageLimitTile(),
                   Builder(
                     builder: (context) {
                       final (music, art) = library.storageUsage();
@@ -769,6 +771,71 @@ class _EqBands extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Limite d'espace de la musique stockée par FLŌ, avec jauge et espace libre.
+class _StorageLimitTile extends StatefulWidget {
+  const _StorageLimitTile();
+  @override
+  State<_StorageLimitTile> createState() => _StorageLimitTileState();
+}
+
+class _StorageLimitTileState extends State<_StorageLimitTile> {
+  int? _free;
+
+  @override
+  void initState() {
+    super.initState();
+    final library = context.read<Library>();
+    freeDiskSpace(library.paths.musicDir.path).then((v) {
+      if (mounted) setState(() => _free = v);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Settings>();
+    final library = context.watch<Library>();
+    final used = library.libraryUsedBytes;
+    final limit = library.storageLimitBytes;
+    final t = Theme.of(context);
+    const choices = [1, 2, 5, 10, 25, 50, 100, 0];
+    return ListTile(
+      leading: const Icon(Icons.sd_storage_outlined),
+      title: Text(context.tr('Limite d\'espace pour la musique', 'Music storage limit')),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const SizedBox(height: 6),
+        if (limit != null)
+          LinearProgressIndicator(
+            value: (used / limit).clamp(0.0, 1.0),
+            minHeight: 6,
+            borderRadius: BorderRadius.circular(3),
+            color: used > limit * 0.9 ? t.colorScheme.error : null,
+          ),
+        const SizedBox(height: 4),
+        Text([
+          limit == null
+              ? context.tr('${formatBytes(used)} utilisés', '${formatBytes(used)} used')
+              : '${formatBytes(used)} / ${formatBytes(limit)}',
+          if (_free != null) context.tr('${formatBytes(_free!)} libres sur l\'appareil', '${formatBytes(_free!)} free on device'),
+        ].join(' · ')),
+        Text(
+          context.tr('Les imports qui dépassent sont bloqués ; FLŌ garde toujours au moins 1 Go libre.',
+              'Imports beyond this are blocked; FLŌ always keeps at least 1 GB free.'),
+          style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
+        ),
+      ]),
+      trailing: DropdownButton<int>(
+        value: choices.contains(s.storageLimitGb) ? s.storageLimitGb : 10,
+        underline: const SizedBox(),
+        items: [
+          for (final c in choices)
+            DropdownMenuItem(value: c, child: Text(c == 0 ? context.tr('Illimitée', 'Unlimited') : '$c Go')),
+        ],
+        onChanged: (v) => s.storageLimitGb = v ?? 10,
       ),
     );
   }

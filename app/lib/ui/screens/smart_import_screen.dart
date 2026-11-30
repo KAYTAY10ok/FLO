@@ -1,0 +1,411 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/importer.dart';
+import '../../core/library.dart';
+import '../../core/models.dart';
+import '../../core/smart_import.dart';
+import '../../player/player_controller.dart';
+import '../i18n.dart';
+import '../import_actions.dart';
+import '../widgets/common.dart';
+
+/// Smart Import (cahier p. 7), version légale :
+/// - export officiel TikTok / Instagram → les N favoris les plus récents ;
+/// - liens partagés ou collés → liste « À trouver » ;
+/// - vidéo enregistrée avec le bouton officiel de l'app → son importé.
+class SmartImportScreen extends StatelessWidget {
+  const SmartImportScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final library = context.watch<Library>();
+    final finds = library.finds;
+    final pending = finds.where((f) => !f.found).toList();
+    final done = finds.where((f) => f.found).toList();
+    final t = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Smart Import')),
+      body: ListView(padding: const EdgeInsets.only(bottom: 140), children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Wrap(spacing: 10, runSpacing: 10, children: [
+            _ActionCard(
+              icon: Icons.archive_outlined,
+              title: context.tr('Mes favoris TikTok / Instagram', 'My TikTok / Instagram favorites'),
+              subtitle: context.tr('Depuis l\'export officiel de tes données', 'From your official data export'),
+              onTap: () => importSocialExport(context),
+            ),
+            _ActionCard(
+              icon: Icons.content_paste_rounded,
+              title: context.tr('Coller un lien', 'Paste a link'),
+              subtitle: context.tr('TikTok, Instagram, YouTube…', 'TikTok, Instagram, YouTube…'),
+              onTap: () => pasteLinks(context),
+            ),
+            _ActionCard(
+              icon: Icons.video_library_outlined,
+              title: context.tr('Son d\'une vidéo enregistrée', 'Audio from a saved video'),
+              subtitle: context.tr('Garde seulement la musique', 'Keeps only the music'),
+              onTap: () => importSavedVideos(context),
+            ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+          child: Text(
+            context.tr(
+                'FLŌ ne télécharge rien depuis TikTok, Instagram ou YouTube : c\'est interdit par leurs conditions. Enregistre la vidéo avec le bouton officiel de l\'app pour en garder le son, ou garde le lien ici pour retrouver le morceau.',
+                'FLŌ never downloads from TikTok, Instagram or YouTube: their terms forbid it. Save the video with the app\'s official button to keep its audio, or keep the link here to find the song.'),
+            style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
+          ),
+        ),
+        SectionHeader(context.tr('À trouver (${pending.length})', 'To find (${pending.length})')),
+        if (pending.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            child: Text(context.tr('Aucun lien en attente.', 'No pending link.'), style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
+          ),
+        for (final f in pending) _FindTile(find: f),
+        if (done.isNotEmpty) ...[
+          SectionHeader(context.tr('Trouvés (${done.length})', 'Found (${done.length})')),
+          for (final f in done) _FindTile(find: f),
+        ],
+      ]),
+    );
+  }
+}
+
+class _ActionCard extends StatelessWidget {
+  const _ActionCard({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = MediaQuery.sizeOf(context).width;
+    return SizedBox(
+      width: w >= 840 ? 260 : (w - 42) / 2,
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(icon, size: 26),
+              const SizedBox(height: 10),
+              Text(title, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+IconData platformIcon(SocialPlatform p) => switch (p) {
+      SocialPlatform.tiktok => Icons.music_video_rounded,
+      SocialPlatform.instagram => Icons.camera_alt_outlined,
+      SocialPlatform.youtube => Icons.smart_display_outlined,
+      SocialPlatform.soundcloud => Icons.cloud_outlined,
+      SocialPlatform.spotify => Icons.graphic_eq_rounded,
+      SocialPlatform.appleMusic => Icons.music_note_rounded,
+      SocialPlatform.other => Icons.link_rounded,
+    };
+
+String platformName(SocialPlatform p) => switch (p) {
+      SocialPlatform.tiktok => 'TikTok',
+      SocialPlatform.instagram => 'Instagram',
+      SocialPlatform.youtube => 'YouTube',
+      SocialPlatform.soundcloud => 'SoundCloud',
+      SocialPlatform.spotify => 'Spotify',
+      SocialPlatform.appleMusic => 'Apple Music',
+      SocialPlatform.other => 'Web',
+    };
+
+String kindName(BuildContext context, FindKind k) => switch (k) {
+      FindKind.like => context.tr('J\'aime', 'Liked'),
+      FindKind.favorite => context.tr('Favori', 'Favorite'),
+      FindKind.sound => context.tr('Son favori', 'Favorite sound'),
+      FindKind.saved => context.tr('Enregistré', 'Saved'),
+      FindKind.shared => context.tr('Partagé', 'Shared'),
+    };
+
+class _FindTile extends StatelessWidget {
+  const _FindTile({required this.find});
+  final Find find;
+
+  @override
+  Widget build(BuildContext context) {
+    final library = context.read<Library>();
+    final platform = detectPlatform(find.url);
+    final track = find.trackId == null ? null : library.byId(find.trackId!);
+    final date = find.savedAt ?? find.addedAt;
+    return ListTile(
+      leading: CircleAvatar(child: Icon(platformIcon(platform), size: 20)),
+      title: Text(
+        track?.title ?? find.title ?? find.url.replaceFirst(RegExp(r'^https?://(www\.)?'), ''),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        [platformName(platform), kindName(context, find.kind), MaterialLocalizations.of(context).formatShortDate(date), if (track != null) track.displayArtist]
+            .join(' · '),
+        maxLines: 1,
+      ),
+      trailing: track != null
+          ? IconButton(
+              tooltip: context.tr('Écouter', 'Play'),
+              icon: const Icon(Icons.play_circle_outline_rounded),
+              onPressed: () => context.read<PlayerController>().playTrack(track),
+            )
+          : const Icon(Icons.chevron_right_rounded),
+      onTap: () => _actions(context),
+    );
+  }
+
+  Future<void> _actions(BuildContext context) async {
+    final library = context.read<Library>();
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(title: Text(find.title ?? find.url, maxLines: 2, overflow: TextOverflow.ellipsis)),
+          ListTile(leading: const Icon(Icons.open_in_new_rounded), title: Text(context.tr('Ouvrir dans l\'app d\'origine', 'Open in original app')), onTap: () => Navigator.pop(sheet, 'open')),
+          ListTile(leading: const Icon(Icons.link_rounded), title: Text(context.tr('Associer à un titre de ma bibliothèque', 'Link to a track in my library')), onTap: () => Navigator.pop(sheet, 'link')),
+          ListTile(leading: const Icon(Icons.edit_outlined), title: Text(context.tr('Noter le titre du morceau', 'Note the song title')), onTap: () => Navigator.pop(sheet, 'rename')),
+          ListTile(leading: const Icon(Icons.music_note_rounded), title: Text(context.tr('Chercher dans Apple Music', 'Search Apple Music')), onTap: () => Navigator.pop(sheet, 'apple')),
+          ListTile(leading: const Icon(Icons.graphic_eq_rounded), title: Text(context.tr('Chercher dans Spotify', 'Search Spotify')), onTap: () => Navigator.pop(sheet, 'spotify')),
+          if (find.found)
+            ListTile(leading: const Icon(Icons.link_off_rounded), title: Text(context.tr('Remettre « à trouver »', 'Mark as not found')), onTap: () => Navigator.pop(sheet, 'unlink')),
+          ListTile(leading: const Icon(Icons.delete_outline_rounded), title: Text(context.tr('Supprimer', 'Delete')), onTap: () => Navigator.pop(sheet, 'delete')),
+        ]),
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+    final term = find.title ?? '';
+    switch (choice) {
+      case 'open':
+        await launchUrl(Uri.parse(find.url), mode: LaunchMode.externalApplication);
+      case 'link':
+        final t = await pickLibraryTrack(context, initial: term);
+        if (t != null) library.linkFind(find, t);
+      case 'rename':
+        final name = await promptText(context, title: context.tr('Titre du morceau', 'Song title'), initial: term, hint: context.tr('Titre — Artiste', 'Title — Artist'), ok: 'OK');
+        if (name != null) library.renameFind(find, name);
+      case 'apple':
+        await launchUrl(appleMusicSearch(term.isEmpty ? '' : term), mode: LaunchMode.externalApplication);
+      case 'spotify':
+        await launchUrl(spotifySearch(term), mode: LaunchMode.externalApplication);
+      case 'unlink':
+        library.linkFind(find, null);
+      case 'delete':
+        library.deleteFind(find);
+    }
+  }
+}
+
+/// Choisir un titre de la bibliothèque (recherche instantanée).
+Future<Track?> pickLibraryTrack(BuildContext context, {String initial = ''}) {
+  final library = context.read<Library>();
+  var query = initial;
+  return showDialog<Track>(
+    context: context,
+    builder: (d) => StatefulBuilder(builder: (d, setState) {
+      final results = query.trim().isEmpty ? library.recentlyAdded : library.search(query).take(30).toList();
+      return AlertDialog(
+        title: Text(context.tr('Associer à un titre', 'Link to a track')),
+        content: SizedBox(
+          width: 420,
+          height: 420,
+          child: Column(children: [
+            TextField(
+              autofocus: true,
+              controller: TextEditingController(text: initial),
+              decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: context.tr('Titre, artiste…', 'Title, artist…')),
+              onChanged: (v) => setState(() => query = v),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ListView(children: [
+                for (final t in results)
+                  ListTile(
+                    leading: Artwork(artwork: t.artwork, size: 40, radius: 6, seed: t.title),
+                    title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(t.displayArtist, maxLines: 1),
+                    onTap: () => Navigator.pop(d, t),
+                  ),
+              ]),
+            ),
+          ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(d), child: Text(context.tr('Annuler', 'Cancel')))],
+      );
+    }),
+  );
+}
+
+/// Colle un ou plusieurs liens depuis le presse-papiers (ou saisis à la main).
+Future<void> pasteLinks(BuildContext context) async {
+  final library = context.read<Library>();
+  final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+  if (!context.mounted) return;
+  var urls = extractUrls(clip);
+  if (urls.isEmpty) {
+    final typed = await promptText(context, title: context.tr('Coller un lien', 'Paste a link'), hint: 'https://www.tiktok.com/…', ok: context.tr('Ajouter', 'Add'));
+    urls = extractUrls(typed ?? '');
+  }
+  if (urls.isEmpty || !context.mounted) return;
+  final n = library.addFinds([for (final u in urls) FindEntry(url: u, kind: FindKind.shared, date: DateTime.now())]);
+  showSnack(context, n == 0 ? context.tr('Lien déjà enregistré', 'Link already saved') : context.tr('$n lien(s) ajouté(s) à « À trouver »', '$n link(s) added to “To find”'));
+}
+
+/// Vidéos enregistrées avec le bouton officiel de l'app : seul le son est gardé.
+/// Sur iPhone, le sélecteur ouvre la photothèque.
+Future<void> importSavedVideos(BuildContext context) async {
+  final files = await FilePicker.pickFiles(
+    dialogTitle: context.tr('Choisir des vidéos enregistrées', 'Choose saved videos'),
+    type: Platform.isIOS ? FileType.video : FileType.any,
+  );
+  if (!context.mounted) return;
+  final paths = files.map((f) => f.path).whereType<String>().where(isSupportedMedia).toList();
+  if (paths.isEmpty) return;
+  await importWithEstimate(context, paths, forceCopy: true);
+}
+
+/// Export officiel TikTok (Paramètres › Télécharger tes données) ou Instagram
+/// (Espace comptes › Télécharger tes informations) : ZIP, JSON ou TXT.
+Future<void> importSocialExport(BuildContext context) async {
+  final library = context.read<Library>();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(context.tr('Importer tes favoris', 'Import your favorites')),
+      content: Text(context.tr(
+          '1. Dans TikTok : Profil › ☰ › Paramètres et confidentialité › Compte › Télécharger tes données (format JSON).\n'
+              '   Dans Instagram : Espace comptes › Tes informations › Télécharger tes informations (JSON).\n'
+              '2. Quand le fichier est prêt (quelques minutes à quelques jours), télécharge-le.\n'
+              '3. Choisis-le ici : FLŌ lit seulement les liens et les dates, rien n\'est envoyé.',
+          '1. In TikTok: Profile › ☰ › Settings and privacy › Account › Download your data (JSON format).\n'
+              '   In Instagram: Accounts Center › Your information › Download your information (JSON).\n'
+              '2. When the file is ready (minutes to days), download it.\n'
+              '3. Pick it here: FLŌ only reads links and dates, nothing is sent.')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d, false), child: Text(context.tr('Annuler', 'Cancel'))),
+        FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(context.tr('Choisir le fichier', 'Choose file'))),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['zip', 'json', 'txt']);
+  final path = files.firstOrNull?.path;
+  if (path == null || !context.mounted) return;
+
+  List<FindEntry> entries;
+  try {
+    entries = readSocialExport(path);
+  } catch (e) {
+    if (context.mounted) showSnack(context, context.tr('Fichier illisible : $e', 'Unreadable file: $e'));
+    return;
+  }
+  final social = entries.where((e) => e.platform != SocialPlatform.other).toList();
+  if (!context.mounted) return;
+  if (social.isEmpty) {
+    showSnack(context, context.tr('Aucun lien TikTok ou Instagram trouvé dans ce fichier', 'No TikTok or Instagram link found in this file'));
+    return;
+  }
+  final picked = await _chooseHowMany(context, social);
+  if (picked == null || !context.mounted) return;
+  final n = library.addFinds(picked);
+  showSnack(context, context.tr('$n lien(s) ajouté(s) à « À trouver »', '$n link(s) added to “To find”'));
+}
+
+/// Lit un export (ZIP, JSON ou TXT) et retourne toutes les entrées trouvées.
+List<FindEntry> readSocialExport(String path) {
+  if (path.toLowerCase().endsWith('.zip')) {
+    final archive = ZipDecoder().decodeBytes(File(path).readAsBytesSync());
+    final all = <FindEntry>[];
+    for (final f in archive.files) {
+      final name = f.name.toLowerCase();
+      if (!f.isFile || !(name.endsWith('.json') || name.endsWith('.txt'))) continue;
+      // Les exports contiennent aussi des messages, commentaires… : on vise
+      // les fichiers de favoris, mentions J'aime et enregistrements.
+      final relevant = RegExp(r'user_data|like|favorite|favourite|saved|sound|activity').hasMatch(name);
+      if (!relevant) continue;
+      all.addAll(parseDataExport(utf8.decode(f.content, allowMalformed: true)));
+    }
+    final seen = <String>{};
+    return all.where((e) => seen.add(e.url)).toList()
+      ..sort((a, b) => (b.date ?? DateTime(0)).compareTo(a.date ?? DateTime(0)));
+  }
+  return parseDataExport(File(path).readAsStringSync());
+}
+
+/// Choix des catégories et du nombre (50, 100, 200, 500 ou tous), les plus récents d'abord.
+Future<List<FindEntry>?> _chooseHowMany(BuildContext context, List<FindEntry> all) {
+  final kinds = <FindKind, int>{};
+  for (final e in all) {
+    kinds[e.kind] = (kinds[e.kind] ?? 0) + 1;
+  }
+  final selected = kinds.keys.toSet();
+  int? limit = 100;
+  return showDialog<List<FindEntry>>(
+    context: context,
+    builder: (d) => StatefulBuilder(builder: (d, setState) {
+      final pool = all.where((e) => selected.contains(e.kind)).toList();
+      final count = limit == null ? pool.length : (pool.length < limit! ? pool.length : limit!);
+      return AlertDialog(
+        title: Text(context.tr('${all.length} lien(s) trouvé(s)', '${all.length} link(s) found')),
+        content: SizedBox(
+          width: 420,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final k in kinds.keys)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: selected.contains(k),
+                title: Text('${kindName(context, k)} (${kinds[k]})'),
+                onChanged: (v) => setState(() => v == true ? selected.add(k) : selected.remove(k)),
+              ),
+            const SizedBox(height: 8),
+            Text(context.tr('Combien, les plus récents d\'abord ?', 'How many, most recent first?')),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, children: [
+              for (final n in const [50, 100, 200, 500, 0])
+                ChoiceChip(
+                  label: Text(n == 0 ? context.tr('Tous', 'All') : '$n'),
+                  selected: (limit ?? 0) == n,
+                  onSelected: (_) => setState(() => limit = n == 0 ? null : n),
+                ),
+            ]),
+            const SizedBox(height: 12),
+            Text(
+              context.tr('Seuls les liens sont enregistrés : aucun espace audio n\'est utilisé.', 'Only links are saved: no audio storage is used.'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: Text(context.tr('Annuler', 'Cancel'))),
+          FilledButton(
+            onPressed: count == 0 ? null : () => Navigator.pop(d, pool.take(count).toList()),
+            child: Text(context.tr('Ajouter $count lien(s)', 'Add $count link(s)')),
+          ),
+        ],
+      );
+    }),
+  );
+}

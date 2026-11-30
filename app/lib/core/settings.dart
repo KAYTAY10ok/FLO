@@ -89,6 +89,10 @@ class Settings extends ChangeNotifier {
   ImportMode get importMode =>
       _enum('importMode', ImportMode.values, defaultTargetPlatform == TargetPlatform.iOS ? ImportMode.copy : ImportMode.reference);
   set importMode(ImportMode v) => _set('importMode', v);
+  /// Limite d'espace pour la musique stockée par FLŌ, en Go (0 = illimitée).
+  int get storageLimitGb => _prefs.getInt('storageLimitGb') ?? 10;
+  set storageLimitGb(int v) => _set('storageLimitGb', v < 0 ? 0 : v);
+
   bool get autoGroupDuplicates => _prefs.getBool('autoGroupDuplicates') ?? false;
   set autoGroupDuplicates(bool v) => _set('autoGroupDuplicates', v);
 
@@ -124,7 +128,7 @@ class Settings extends ChangeNotifier {
   static const _sections = {
     'appearance': ['themeMode', 'animationIntensity', 'blurIntensity', 'colorIntensity', 'reduceMotion', 'textScale', 'language'],
     'audio': ['remixMode', 'crossfadeSeconds', 'normalize', 'limiter', 'eqPreset', 'customEq', 'smartQueue', 'skipMissing'],
-    'library': ['importMode', 'autoGroupDuplicates'],
+    'library': ['importMode', 'autoGroupDuplicates', 'storageLimitGb'],
     'privacy': ['keepHistory', 'keepSearchHistory', 'recommendations'],
     'windows': ['miniPlayerOpacity'],
   };

@@ -10,7 +10,9 @@ import 'importer.dart';
 import 'models.dart';
 import 'paths.dart';
 import 'settings.dart';
+import 'smart_import.dart';
 import 'smart_rules.dart';
+import 'storage.dart';
 
 /// Progression d'une tâche d'import (ImportJob du cahier).
 class ImportProgress {
@@ -140,6 +142,33 @@ class Library extends ChangeNotifier {
     }
   }
 
+  // ------------------------------------------------------- Smart Import
+
+  List<Find> get finds => db.finds();
+
+  /// Ajoute les [limit] entrées les plus récentes (null = toutes).
+  int addFinds(List<FindEntry> entries, {int? limit}) {
+    final picked = limit == null ? entries : entries.take(limit).toList();
+    final n = db.addFinds(picked);
+    notifyListeners();
+    return n;
+  }
+
+  void linkFind(Find f, Track? track) {
+    db.linkFind(f.id, track?.id);
+    notifyListeners();
+  }
+
+  void renameFind(Find f, String? title) {
+    db.renameFind(f.id, title == null || title.trim().isEmpty ? null : title.trim());
+    notifyListeners();
+  }
+
+  void deleteFind(Find f) {
+    db.deleteFind(f.id);
+    notifyListeners();
+  }
+
   // ------------------------------------------- Listes intelligentes perso
 
   List<SmartPlaylist> get customSmartPlaylists => db.smartPlaylists();
@@ -180,7 +209,7 @@ class Library extends ChangeNotifier {
 
   /// Importe des fichiers et/ou dossiers. [forceCopy] : sources temporaires
   /// (sélecteur iOS) qu'il faut obligatoirement copier.
-  Future<ImportProgress> importPaths(List<String> inputs, {bool forceCopy = false, ImportMode? mode}) async {
+  List<String> _expand(List<String> inputs) {
     final files = <String>[];
     for (final i in inputs) {
       if (FileSystemEntity.isDirectorySync(i)) {
@@ -189,17 +218,88 @@ class Library extends ChangeNotifier {
         files.add(i);
       }
     }
+    return files;
+  }
+
+  /// Espace occupé par la musique stockée par FLŌ (copies et dossier Documents).
+  int get libraryUsedBytes => _byId.values
+      .where((t) => t.ownedCopy || t.path.startsWith('doc:'))
+      .fold(0, (sum, t) => sum + t.fileSize);
+
+  int? get storageLimitBytes => settings.storageLimitGb <= 0 ? null : settings.storageLimitGb * 1024 * 1024 * 1024;
+
+  bool _known(String f, bool copy) {
+    if (db.hasPath(paths.encode(f))) return true;
+    if (!copy) return false;
+    final target = File(p.join(paths.musicDir.path, p.basename(f)));
+    return target.existsSync() && target.lengthSync() == File(f).lengthSync() && db.hasPath(paths.encode(target.path));
+  }
+
+  /// Prévisualise un import : nombre de fichiers, espace à copier, budget.
+  Future<ImportPlan> planImport(List<String> inputs, {bool forceCopy = false, ImportMode? mode}) async {
+    final copy = forceCopy || (mode ?? settings.importMode) == ImportMode.copy;
+    final files = <String>[];
+    final toCopy = <String, int>{};
+    var known = 0;
+    for (final f in _expand(inputs)) {
+      if (_known(f, copy)) {
+        known++;
+        continue;
+      }
+      files.add(f);
+      if (copy && !p.isWithin(paths.musicDir.path, f)) {
+        try {
+          toCopy[f] = File(f).lengthSync();
+        } on FileSystemException {
+          toCopy[f] = 0;
+        }
+      }
+    }
+    return ImportPlan(
+      files: files,
+      toCopy: toCopy,
+      alreadyKnown: known,
+      libraryUsed: libraryUsedBytes,
+      limitBytes: storageLimitBytes,
+      deviceFree: await freeDiskSpace(paths.musicDir.path),
+    );
+  }
+
+  Future<ImportProgress> importPaths(List<String> inputs, {bool forceCopy = false, ImportMode? mode}) async {
+    final files = _expand(inputs);
     final progress = ImportProgress(total: files.length);
     importProgress = progress;
     notifyListeners();
 
     final copy = forceCopy || (mode ?? settings.importMode) == ImportMode.copy;
+    // Garde-fou : jamais au-delà de la limite réglée ni du minimum libre sur l'appareil.
+    int? budget;
+    if (copy) {
+      final limit = storageLimitBytes;
+      if (limit != null) budget = limit - libraryUsedBytes;
+      final free = await freeDiskSpace(paths.musicDir.path);
+      if (free != null) {
+        final d = free - minDeviceFreeBytes;
+        budget = budget == null || d < budget ? d : budget;
+      }
+    }
+    var copied = 0;
     const batch = 16;
     for (var start = 0; start < files.length && !progress.cancelled; start += batch) {
       final chunk = files.sublist(start, (start + batch).clamp(0, files.length));
       final toScan = <String>[];
       for (final f in chunk) {
         try {
+          final needsCopy = copy && !p.isWithin(paths.musicDir.path, f) && !_known(f, copy);
+          if (needsCopy && budget != null) {
+            final size = File(f).lengthSync();
+            if (copied + size > budget) {
+              progress.failures.add('${p.basename(f)} : limite d\'espace atteinte');
+              progress.done++;
+              continue;
+            }
+            copied += size;
+          }
           final target = copy && !p.isWithin(paths.musicDir.path, f) ? copyIntoLibrary(f, paths.musicDir.path) : f;
           if (db.hasPath(paths.encode(target))) {
             progress.skipped++;
@@ -301,6 +401,25 @@ class Library extends ChangeNotifier {
       }
     }
     reload();
+  }
+
+  /// Supprime vraiment les fichiers de l'appareil (et de la bibliothèque).
+  /// Retourne les fichiers qui n'ont pas pu être supprimés.
+  List<String> deleteFiles(Iterable<Track> tracks) {
+    final failures = <String>[];
+    for (final t in tracks) {
+      final f = File(paths.resolve(t.path));
+      try {
+        if (f.existsSync()) f.deleteSync();
+        final lrc = File(p.setExtension(f.path, '.lrc'));
+        if (lrc.existsSync()) lrc.deleteSync();
+        db.deleteTrack(t.id);
+      } on FileSystemException catch (e) {
+        failures.add('${t.title} : ${e.osError?.message ?? e.message}');
+      }
+    }
+    reload();
+    return failures;
   }
 
   /// Corrige la durée quand les tags ne la donnaient pas.

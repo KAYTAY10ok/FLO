@@ -14,6 +14,9 @@ import '../widgets/track_tile.dart';
 import 'detail_screens.dart';
 import 'duplicates_screen.dart';
 import 'smart_editor.dart';
+import 'smart_import_screen.dart';
+import 'iphone_music_screen.dart';
+import 'track_picker.dart';
 import '../playlist_files.dart';
 
 enum TrackSort { title, artist, added, duration, plays }
@@ -43,6 +46,11 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
         centerTitle: false,
         actions: [
           IconButton(
+            tooltip: 'Smart Import',
+            icon: const Icon(Icons.move_to_inbox_rounded),
+            onPressed: () => pushPage(context, const SmartImportScreen()),
+          ),
+          IconButton(
             tooltip: context.tr('Doublons', 'Duplicates'),
             icon: const Icon(Icons.layers_rounded),
             onPressed: () => pushPage(context, const DuplicatesScreen()),
@@ -51,10 +59,21 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
           PopupMenuButton<String>(
             tooltip: context.tr('Importer', 'Import'),
             icon: const Icon(Icons.add_rounded),
-            onSelected: (v) => v == 'files' ? importFiles(context) : importFolder(context),
+            onSelected: (v) => switch (v) {
+              'files' => importFiles(context),
+              'iphone' => pushPage(context, const IphoneMusicScreen()),
+              'music' => importWindowsMusicFolder(context),
+              'smart' => pushPage(context, const SmartImportScreen()),
+              _ => importFolder(context),
+            },
             itemBuilder: (_) => [
               PopupMenuItem(value: 'files', child: Text(context.tr('Importer des fichiers…', 'Import files…'))),
+              if (Platform.isIOS)
+                PopupMenuItem(value: 'iphone', child: Text(context.tr('Musique de l\'iPhone (sans retélécharger)', 'iPhone Music (no re-download)'))),
+              if (Platform.isWindows)
+                PopupMenuItem(value: 'music', child: Text(context.tr('Utiliser mon dossier Musique', 'Use my Music folder'))),
               if (!Platform.isIOS) PopupMenuItem(value: 'folder', child: Text(context.tr('Ajouter un dossier suivi…', 'Add watched folder…'))),
+              const PopupMenuItem(value: 'smart', child: Text('Smart Import (TikTok, Instagram…)')),
             ],
           ),
         ],
@@ -221,7 +240,11 @@ class PlaylistsTab extends StatelessWidget {
           final name = await promptText(context, title: context.tr('Nouvelle playlist', 'New playlist'), hint: context.tr('Nom', 'Name'), ok: context.tr('Créer', 'Create'));
           if (name != null && name.isNotEmpty) {
             final id = library.createPlaylist(name);
-            if (context.mounted) pushPage(context, PlaylistScreen(id: id));
+            if (context.mounted) {
+              // Ouvre la playlist puis la sélection multiple par-dessus.
+              pushPage(context, PlaylistScreen(id: id));
+              pushPage(context, TrackPickerScreen(playlistId: id));
+            }
           }
         },
       ),

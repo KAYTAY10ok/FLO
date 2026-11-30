@@ -9,6 +9,8 @@ import 'package:flo/player/player_controller.dart';
 import 'package:flo/ui/app.dart';
 import 'package:flo/ui/screens/library_screen.dart';
 import 'package:flo/ui/screens/smart_editor.dart';
+import 'package:flo/ui/screens/track_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:flo/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -206,6 +208,57 @@ void main() {
     await tester.scrollUntilVisible(find.text('14 kHz'), 300, scrollable: list);
     await tester.pumpAndSettle();
     expect(find.text('60 Hz'), findsOneWidget);
+  });
+
+  testWidgets('iPhone : Smart Import, sélection multiple et menu d\'un titre', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') return {'text': 'Écoute ça https://vm.tiktok.com/ZMabc/ !'};
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.pumpWidget(await app());
+    await tester.pumpAndSettle();
+
+    // Smart Import depuis l'accueil : coller un lien TikTok.
+    await tester.tap(find.text('Smart Import'));
+    await tester.pumpAndSettle();
+    expect(find.text('À trouver (0)'), findsOneWidget);
+    await tester.tap(find.text('Coller un lien'));
+    await tester.pumpAndSettle();
+    expect(library.finds.single.url, 'https://vm.tiktok.com/ZMabc/');
+    expect(find.text('À trouver (1)'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Menu d'un titre : Partager et Supprimer le fichier présents.
+    await tester.tap(find.byIcon(Icons.library_music_outlined));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Chanson 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Partager'), findsOneWidget);
+    expect(find.text('Supprimer le fichier'), findsOneWidget);
+    await tester.tapAt(const Offset(200, 40)); // fermer la feuille
+    await tester.pumpAndSettle();
+
+    // Nouvelle playlist → sélection multiple.
+    await tester.ensureVisible(find.widgetWithText(Tab, 'Playlists'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Tab, 'Playlists'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nouvelle playlist'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Été');
+    await tester.tap(find.text('Créer'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TrackPickerScreen), findsOneWidget);
+    await tester.tap(find.text('Chanson 2'));
+    await tester.tap(find.text('Chanson 3'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ajouter 2 titre(s)'));
+    await tester.pumpAndSettle();
+    final pl = library.playlists.firstWhere((p) => p.name == 'Été');
+    expect(library.resolve(pl.trackIds).map((t) => t.title), ['Chanson 2', 'Chanson 3']);
   });
 
   testWidgets('Premier lancement : introduction puis accueil', (tester) async {

@@ -9,6 +9,7 @@ import '../navigation.dart';
 import '../widgets/common.dart';
 import '../widgets/track_tile.dart';
 import '../playlist_files.dart';
+import 'track_picker.dart';
 
 /// En-tête de collection : pochette, titre, infos, boutons Lire / Aléatoire.
 class CollectionHeader extends StatelessWidget {
@@ -209,6 +210,11 @@ class PlaylistScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(actions: [
         IconButton(
+          tooltip: context.tr('Ajouter des titres', 'Add tracks'),
+          icon: const Icon(Icons.playlist_add_rounded),
+          onPressed: () => pushPage(context, TrackPickerScreen(playlistId: id)),
+        ),
+        IconButton(
           tooltip: context.tr('Exporter (M3U)', 'Export (M3U)'),
           icon: const Icon(Icons.ios_share_rounded),
           onPressed: () => exportPlaylistM3u(context, id),
@@ -247,7 +253,9 @@ class PlaylistScreen extends StatelessWidget {
             child: EmptyState(
               icon: Icons.playlist_add_rounded,
               title: context.tr('Playlist vide', 'Empty playlist'),
-              message: context.tr('Ajoute des titres depuis leur menu « … ».', 'Add tracks from their “…” menu.'),
+              message: context.tr('Choisis plusieurs titres d\'un coup, ou ajoute-les depuis leur menu.', 'Pick several tracks at once, or add them from their menu.'),
+              action: context.tr('Ajouter des titres', 'Add tracks'),
+              onAction: () => pushPage(context, TrackPickerScreen(playlistId: id)),
             ),
           ),
         SliverReorderableList(

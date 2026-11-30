@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/library.dart';
 import '../../core/models.dart';
@@ -145,8 +146,10 @@ Future<void> showTrackMenu(BuildContext context, Track track, {Offset? position,
         final ids = List.of(pl.trackIds)..removeAt(playlistIndex);
         library.setPlaylistTracks(playlistId, ids);
       }),
+    (Icons.ios_share_rounded, context.tr('Partager', 'Share'), () => shareTracks(context, [fresh])),
     (Icons.info_outline_rounded, context.tr('Informations et modifier', 'Info and edit'), () => showTrackInfo(context, fresh)),
-    (Icons.delete_outline_rounded, context.tr('Retirer de la bibliothèque', 'Remove from library'), () => confirmRemove(context, [fresh])),
+    (Icons.playlist_remove_rounded, context.tr('Retirer de la bibliothèque', 'Remove from library'), () => confirmRemove(context, [fresh])),
+    (Icons.delete_forever_rounded, context.tr('Supprimer le fichier', 'Delete file'), () => confirmDeleteFiles(context, [fresh])),
   ];
 
   if (position != null) {
@@ -340,3 +343,95 @@ Widget _info(BuildContext context, String label, String value) => Padding(
         Expanded(child: SelectableText(value)),
       ]),
     );
+
+/// Partage : fichier audio (envoyer à quelqu'un, AirDrop…) ou simple texte.
+Future<void> shareTracks(BuildContext context, List<Track> tracks, {Rect? origin}) async {
+  final library = context.read<Library>();
+  final text = tracks.map((t) => t.displayArtist.isEmpty ? t.title : '${t.title} — ${t.displayArtist}').join('\n');
+  final box = context.findRenderObject() as RenderBox?;
+  final where = origin ?? (box != null && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : null);
+  final choice = await showModalBottomSheet<int>(
+    context: context,
+    useRootNavigator: true,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+          leading: const Icon(Icons.audio_file_rounded),
+          title: Text(context.tr('Partager le fichier audio', 'Share the audio file')),
+          subtitle: Text(context.tr('AirDrop, Messages, e-mail…', 'AirDrop, Messages, e-mail…')),
+          onTap: () => Navigator.pop(sheet, 0),
+        ),
+        ListTile(
+          leading: const Icon(Icons.short_text_rounded),
+          title: Text(context.tr('Partager le titre et l\'artiste', 'Share title and artist')),
+          subtitle: Text(text.split('\n').first, maxLines: 1, overflow: TextOverflow.ellipsis),
+          onTap: () => Navigator.pop(sheet, 1),
+        ),
+      ]),
+    ),
+  );
+  if (choice == null) return;
+  try {
+    if (choice == 0) {
+      final files = [
+        for (final t in tracks)
+          if (library.fileExists(t)) XFile(library.paths.resolve(t.path)),
+      ];
+      if (files.isEmpty) {
+        if (context.mounted) showSnack(context, context.tr('Fichier introuvable', 'File not found'));
+        return;
+      }
+      await SharePlus.instance.share(ShareParams(files: files, text: text, sharePositionOrigin: where));
+    } else {
+      await SharePlus.instance.share(ShareParams(text: text, sharePositionOrigin: where));
+    }
+  } catch (e) {
+    if (context.mounted) showSnack(context, '$e');
+  }
+}
+
+/// Suppression réelle des fichiers de l'appareil, après confirmation.
+Future<void> confirmDeleteFiles(BuildContext context, List<Track> tracks) async {
+  final library = context.read<Library>();
+  final size = tracks.fold<int>(0, (a, t) => a + t.fileSize);
+  final outside = tracks.where((t) => !t.ownedCopy && !t.path.startsWith('doc:')).length;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (d) => AlertDialog(
+      icon: Icon(Icons.delete_forever_rounded, color: Theme.of(d).colorScheme.error),
+      title: Text(tracks.length == 1
+          ? context.tr('Supprimer « ${tracks.first.title} » ?', 'Delete “${tracks.first.title}”?')
+          : context.tr('Supprimer ${tracks.length} fichiers ?', 'Delete ${tracks.length} files?')),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(context.tr('Le fichier est effacé de l\'appareil et libère ${formatBytes(size)}. Cette action est définitive.',
+            'The file is erased from the device, freeing ${formatBytes(size)}. This cannot be undone.')),
+        if (outside > 0) ...[
+          const SizedBox(height: 8),
+          Text(
+            context.tr('Attention : $outside fichier(s) se trouvent hors de FLŌ (dossier suivi) et seront aussi effacés de ce dossier.',
+                'Warning: $outside file(s) live outside FLŌ (watched folder) and will be erased there too.'),
+            style: TextStyle(color: Theme.of(d).colorScheme.error),
+          ),
+        ],
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d, false), child: Text(context.tr('Annuler', 'Cancel'))),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: Theme.of(d).colorScheme.error, foregroundColor: Theme.of(d).colorScheme.onError),
+          onPressed: () => Navigator.pop(d, true),
+          child: Text(context.tr('Supprimer', 'Delete')),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  final failures = library.deleteFiles(tracks);
+  if (!context.mounted) return;
+  showSnack(
+    context,
+    failures.isEmpty
+        ? context.tr('${formatBytes(size)} libérés', '${formatBytes(size)} freed')
+        : context.tr('${failures.length} fichier(s) non supprimé(s) : ${failures.first}', '${failures.length} file(s) not deleted: ${failures.first}'),
+  );
+}

@@ -1,6 +1,7 @@
 import 'package:sqlite3/sqlite3.dart';
 
 import 'models.dart';
+import 'smart_import.dart';
 import 'smart_rules.dart';
 
 /// Catalogue local SQLite de FLŌ.
@@ -16,7 +17,7 @@ class FloDatabase {
   factory FloDatabase.inMemory() => FloDatabase._(sqlite3.openInMemory());
 
   final Database _db;
-  static const schemaVersion = 2;
+  static const schemaVersion = 3;
 
   void dispose() => _db.close();
 
@@ -118,6 +119,20 @@ class FloDatabase {
           created_at INTEGER NOT NULL
         );
         PRAGMA user_version = 2;
+      ''');
+    }
+    if (v < 3) {
+      _db.execute('''
+        CREATE TABLE finds (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          url TEXT NOT NULL UNIQUE,
+          kind TEXT NOT NULL,
+          title TEXT,
+          saved_at INTEGER,
+          added_at INTEGER NOT NULL,
+          track_id INTEGER REFERENCES tracks(id) ON DELETE SET NULL
+        );
+        PRAGMA user_version = 3;
       ''');
     }
   }
@@ -325,6 +340,37 @@ class FloDatabase {
       _db.execute('UPDATE smart_playlists SET name = ?, rules = ? WHERE id = ?', [name, rules.encode(), id]);
 
   void deleteSmartPlaylist(int id) => _db.execute('DELETE FROM smart_playlists WHERE id = ?', [id]);
+
+  // ------------------------------------------------------------ À trouver
+
+  List<Find> finds() => _db
+      .select('SELECT * FROM finds ORDER BY COALESCE(saved_at, added_at) DESC')
+      .map((r) => Find(
+            id: r['id'] as int,
+            url: r['url'] as String,
+            kind: FindKind.values.firstWhere((k) => k.name == r['kind'], orElse: () => FindKind.shared),
+            title: r['title'] as String?,
+            savedAt: r['saved_at'] == null ? null : DateTime.fromMillisecondsSinceEpoch(r['saved_at'] as int),
+            addedAt: DateTime.fromMillisecondsSinceEpoch(r['added_at'] as int),
+            trackId: r['track_id'] as int?,
+          ))
+      .toList();
+
+  /// Ajoute des liens ; retourne le nombre de nouveaux (les doublons sont ignorés).
+  int addFinds(Iterable<FindEntry> entries) {
+    final before = _db.select('SELECT COUNT(*) AS c FROM finds').first['c'] as int;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final stmt = _db.prepare('INSERT OR IGNORE INTO finds (url, kind, title, saved_at, added_at) VALUES (?, ?, ?, ?, ?)');
+    for (final e in entries) {
+      stmt.execute([e.url, e.kind.name, e.title, e.date?.millisecondsSinceEpoch, now]);
+    }
+    stmt.close();
+    return (_db.select('SELECT COUNT(*) AS c FROM finds').first['c'] as int) - before;
+  }
+
+  void linkFind(int id, int? trackId) => _db.execute('UPDATE finds SET track_id = ? WHERE id = ?', [trackId, id]);
+  void renameFind(int id, String? title) => _db.execute('UPDATE finds SET title = ? WHERE id = ?', [title, id]);
+  void deleteFind(int id) => _db.execute('DELETE FROM finds WHERE id = ?', [id]);
 
   // ------------------------------------------------------------ Dossiers suivis
 

@@ -7,6 +7,8 @@
 /// - `SourceRef` se réduit à [Track.path] (source `local`).
 library;
 
+import 'smart_import.dart';
+
 enum Availability { local, missing }
 
 class Track {
@@ -158,6 +160,21 @@ class Playlist {
 
 /// Liste intelligente : règle locale évaluée à la volée.
 enum SmartPlaylistKind { recentlyAdded, mostPlayed, neverPlayed, forgotten, favorites, longTracks }
+
+/// Lien conservé depuis un réseau social, en attente du vrai morceau.
+class Find {
+  Find({required this.id, required this.url, required this.kind, this.title, this.savedAt, required this.addedAt, this.trackId});
+  final int id;
+  final String url;
+  final FindKind kind;
+  final String? title;
+  final DateTime? savedAt;
+  final DateTime addedAt;
+
+  /// Titre de la bibliothèque associé quand le morceau a été trouvé.
+  final int? trackId;
+  bool get found => trackId != null;
+}
 
 class ListeningStats {
   ListeningStats({

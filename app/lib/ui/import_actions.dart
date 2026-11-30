@@ -6,13 +6,13 @@ import 'package:provider/provider.dart';
 
 import '../core/importer.dart';
 import '../core/library.dart';
+import '../core/storage.dart';
 import 'i18n.dart';
 import 'widgets/common.dart';
 
 /// Sélection de fichiers audio/vidéo. Sur iOS, les fichiers choisis sont
 /// des copies temporaires : ils sont toujours copiés dans la bibliothèque.
 Future<void> importFiles(BuildContext context) async {
-  final library = context.read<Library>();
   final files = await FilePicker.pickFiles(
     dialogTitle: context.tr('Importer de la musique', 'Import music'),
     type: FileType.any,
@@ -25,8 +25,101 @@ Future<void> importFiles(BuildContext context) async {
     }
     return;
   }
-  await _run(context, library.importPaths(paths, forceCopy: Platform.isIOS));
+  await importWithEstimate(context, paths, forceCopy: Platform.isIOS);
 }
+
+/// Affiche l'espace nécessaire avant d'importer, et bloque au-delà de la
+/// limite réglée ou de l'espace libre de l'appareil.
+Future<void> importWithEstimate(BuildContext context, List<String> inputs, {bool forceCopy = false}) async {
+  final library = context.read<Library>();
+  final plan = await library.planImport(inputs, forceCopy: forceCopy);
+  if (!context.mounted) return;
+  if (plan.files.isEmpty) {
+    showSnack(context, plan.alreadyKnown > 0
+        ? context.tr('Déjà dans ta bibliothèque', 'Already in your library')
+        : context.tr('Aucun fichier audio reconnu', 'No supported audio file'));
+    return;
+  }
+  final chosen = plan.bytesToCopy == 0 ? plan.files : await confirmImportPlan(context, plan);
+  if (chosen == null || chosen.isEmpty || !context.mounted) return;
+  await _run(context, library.importPaths(chosen, forceCopy: forceCopy));
+}
+
+/// Fenêtre d'estimation : retourne les fichiers à importer, ou null si annulé.
+Future<List<String>?> confirmImportPlan(BuildContext context, ImportPlan plan) {
+  final t = Theme.of(context);
+  final verdict = plan.verdict;
+  final fitting = plan.fitting();
+  final fittingBytes = fitting.fold<int>(0, (a, f) => a + (plan.toCopy[f] ?? 0));
+  final limit = plan.limitBytes;
+  final after = plan.libraryUsed + plan.bytesToCopy;
+  return showDialog<List<String>>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(context.tr('Importer ${plan.files.length} titre(s) ?', 'Import ${plan.files.length} track(s)?')),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _row(context, context.tr('Espace nécessaire', 'Space needed'), formatBytes(plan.bytesToCopy), bold: true),
+          if (plan.alreadyKnown > 0)
+            _row(context, context.tr('Déjà présents (ignorés)', 'Already there (skipped)'), '${plan.alreadyKnown}'),
+          const SizedBox(height: 12),
+          if (limit != null) ...[
+            Text(context.tr('Musique FLŌ après import', 'FLŌ music after import'), style: t.textTheme.labelMedium),
+            const SizedBox(height: 6),
+            LinearProgressIndicator(
+              value: (after / limit).clamp(0.0, 1.0),
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(3),
+              color: after > limit ? t.colorScheme.error : null,
+            ),
+            const SizedBox(height: 4),
+            Text('${formatBytes(after)} / ${formatBytes(limit)}', style: t.textTheme.bodySmall),
+            const SizedBox(height: 8),
+          ],
+          if (plan.deviceFree != null)
+            _row(context, context.tr('Libre sur l\'appareil', 'Free on device'), formatBytes(plan.deviceFree!)),
+          if (verdict != StorageVerdict.ok) ...[
+            const SizedBox(height: 12),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.warning_amber_rounded, color: t.colorScheme.error),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  verdict == StorageVerdict.overDevice
+                      ? context.tr('Pas assez de place sur l\'appareil : FLŌ garde toujours au moins 1 Go libre.',
+                          'Not enough space on the device: FLŌ always keeps at least 1 GB free.')
+                      : context.tr('Cela dépasse ta limite de ${formatBytes(limit ?? 0)}. Augmente-la dans Réglages › Bibliothèque et stockage, ou importe seulement ce qui tient.',
+                          'This exceeds your ${formatBytes(limit ?? 0)} limit. Raise it in Settings › Library & storage, or import only what fits.'),
+                  style: TextStyle(color: t.colorScheme.error),
+                ),
+              ),
+            ]),
+          ],
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d), child: Text(context.tr('Annuler', 'Cancel'))),
+        if (verdict == StorageVerdict.ok)
+          FilledButton(onPressed: () => Navigator.pop(d, plan.files), child: Text(context.tr('Importer', 'Import')))
+        else if (fitting.isNotEmpty)
+          FilledButton(
+            onPressed: () => Navigator.pop(d, fitting),
+            child: Text(context.tr('Importer ce qui tient (${fitting.length}, ${formatBytes(fittingBytes)})',
+                'Import what fits (${fitting.length}, ${formatBytes(fittingBytes)})')),
+          ),
+      ],
+    ),
+  );
+}
+
+Widget _row(BuildContext context, String label, String value, {bool bold = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(children: [
+        Expanded(child: Text(label)),
+        Text(value, style: TextStyle(fontWeight: bold ? FontWeight.w800 : FontWeight.w500)),
+      ]),
+    );
 
 /// Windows : ajoute un dossier suivi (réanalysé à chaque lancement).
 Future<void> importFolder(BuildContext context) async {
@@ -38,11 +131,22 @@ Future<void> importFolder(BuildContext context) async {
   await _run(context, library.addWatchedFolder(dir).then((_) => library.importProgress ?? ImportProgress(total: 0)));
 }
 
-/// Glisser-déposer (Windows).
-Future<void> importDropped(BuildContext context, List<String> paths) async {
+/// Windows : suit le dossier Musique de l'utilisateur (fichiers non protégés
+/// déjà présents : rien n'est copié ni retéléchargé).
+Future<void> importWindowsMusicFolder(BuildContext context) async {
   final library = context.read<Library>();
-  await _run(context, library.importPaths(paths));
+  final home = Platform.environment['USERPROFILE'];
+  if (home == null) return;
+  final dir = '$home\\Music';
+  if (!Directory(dir).existsSync()) {
+    showSnack(context, context.tr('Dossier Musique introuvable', 'Music folder not found'));
+    return;
+  }
+  await _run(context, library.addWatchedFolder(dir).then((_) => library.importProgress ?? ImportProgress(total: 0)));
 }
+
+/// Glisser-déposer (Windows).
+Future<void> importDropped(BuildContext context, List<String> paths) => importWithEstimate(context, paths);
 
 Future<void> rescanLibrary(BuildContext context) async {
   final library = context.read<Library>();

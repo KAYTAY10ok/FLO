@@ -33,6 +33,13 @@ Statut : ☑ fait · ◐ partiel · ☐ à faire.
 | Playlists M3U : import et export | ☑ |
 | Exclure un album entier d'AutoRemix | ☑ |
 | Windows : icône dans la zone de notification | ☑ (à tester sur PC) |
+| Partager un titre (fichier audio ou texte) ; supprimer réellement le fichier | ☑ |
+| Sélection multiple à la création d'une playlist (+ « Ajouter des titres ») | ☑ |
+| Limite d'espace (10 Go par défaut, réglable) ; estimation avant import, blocage au-delà, 1 Go toujours libre | ☑ |
+| Smart Import : export officiel TikTok / Instagram (N favoris les plus récents), liens collés « À trouver », son des vidéos enregistrées | ☑ |
+| iPhone : « Ouvrir avec / Copier vers FLŌ » pour l'audio et la vidéo | ☑ (à tester sur iPhone) |
+| iPhone : musique déjà sur l'appareil sans retélécharger ; Apple Music lu par l'app Musique et piloté depuis FLŌ | ☑ (à tester sur iPhone) |
+| Windows : utiliser le dossier Musique | ☑ |
 | Publication : release GitHub automatique, paquet Microsoft Store (MSIX), fiche et captures | ☑ voir `docs/publication.md` |
 
 ## Tests restant à faire sur appareils réels

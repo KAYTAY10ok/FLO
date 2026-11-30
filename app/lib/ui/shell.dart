@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/models.dart';
+import '../core/library.dart';
 import '../core/settings.dart';
 import '../platform/window_service.dart';
 import '../player/player_controller.dart';
@@ -26,7 +27,7 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _tab = 0;
   final _navigators = List.generate(4, (_) => GlobalKey<NavigatorState>());
   final _searchFocus = FocusNode();
@@ -44,10 +45,30 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     context.read<PlayerController>().addListener(_onPlayer);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Au retour dans l'app (iPhone) : fichiers reçus via « Ouvrir avec FLŌ » ou
+  /// déposés dans le dossier FLŌ de l'app Fichiers.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !Platform.isIOS) return;
+    final library = context.read<Library>();
+    library.rescan().then((p) {
+      if (p == null || !mounted) return;
+      final overLimit = library.storageLimitBytes != null && library.libraryUsedBytes > library.storageLimitBytes!;
+      showSnack(
+        context,
+        overLimit
+            ? context.tr('${p.added} fichier(s) reçu(s) · limite d\'espace dépassée', '${p.added} file(s) received · storage limit exceeded')
+            : context.tr('${p.added} fichier(s) reçu(s)', '${p.added} file(s) received'),
+      );
+    });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchFocus.dispose();
     super.dispose();
   }
