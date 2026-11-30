@@ -1,18 +1,19 @@
 name: Release
 
-# Une étiquette vX.Y.Z construit Windows et iOS puis publie la release GitHub.
+# Publier une release vX.Y.Z sur GitHub (avec une nouvelle étiquette) construit
+# Windows et iOS, puis attache les fichiers à la release.
 # Sur les branches claude/**, seules les compilations tournent (vérification).
 on:
+  release:
+    types: [published]
   push:
-    tags: ['v*']
     branches: ['claude/**']
-    # Sur les branches, seulement si le code de l'app change
-    # (filtre ignoré pour les étiquettes).
+    # Seulement si le code de l'app change.
     paths: ['app/**']
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
 
 permissions:
   contents: write
@@ -105,8 +106,8 @@ jobs:
   release:
     name: Release GitHub
     needs: [windows, ios]
-    # Seulement pour une étiquette ; publie ce qui a été construit.
-    if: ${{ !cancelled() && github.ref_type == 'tag' }}
+    # Seulement pour une release ; attache ce qui a été construit.
+    if: ${{ !cancelled() && github.event_name == 'release' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -114,11 +115,9 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Créer la release
+      - name: Attacher les fichiers à la release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la dist
-          notes=docs/release-notes/${GITHUB_REF_NAME}.md
-          [ -f "$notes" ] || notes=/dev/null
-          gh release create "$GITHUB_REF_NAME" dist/* --title "FLŌ ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
