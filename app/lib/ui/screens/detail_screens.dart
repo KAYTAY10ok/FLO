@@ -8,6 +8,7 @@ import '../i18n.dart';
 import '../navigation.dart';
 import '../widgets/common.dart';
 import '../widgets/track_tile.dart';
+import '../playlist_files.dart';
 
 /// En-tête de collection : pochette, titre, infos, boutons Lire / Aléatoire.
 class CollectionHeader extends StatelessWidget {
@@ -94,6 +95,22 @@ class AlbumScreen extends StatelessWidget {
               onPressed: () => addToPlaylistDialog(context, album.tracks),
               icon: const Icon(Icons.playlist_add_rounded),
             ),
+            Builder(builder: (context) {
+              final excluded = album.tracks.every((t) => t.excludedFromRemix);
+              return IconButton.filledTonal(
+                isSelected: excluded,
+                tooltip: excluded
+                    ? context.tr('Album exclu d\'AutoRemix (toucher pour réintégrer)', 'Album excluded from AutoRemix (tap to include)')
+                    : context.tr('Exclure l\'album d\'AutoRemix (album live, concept…)', 'Exclude album from AutoRemix (live, concept…)'),
+                onPressed: () {
+                  context.read<Library>().setAlbumExcludedFromRemix(album, !excluded);
+                  showSnack(context, excluded
+                      ? context.tr('Fondus réactivés pour cet album', 'Crossfades re-enabled for this album')
+                      : context.tr('Plus de fondu sur cet album', 'No more crossfades on this album'));
+                },
+                icon: Icon(excluded ? Icons.link_off_rounded : Icons.auto_awesome_rounded),
+              );
+            }),
           ],
         ),
         for (var i = 0; i < album.tracks.length; i++) ...[
@@ -192,6 +209,11 @@ class PlaylistScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(actions: [
         IconButton(
+          tooltip: context.tr('Exporter (M3U)', 'Export (M3U)'),
+          icon: const Icon(Icons.ios_share_rounded),
+          onPressed: () => exportPlaylistM3u(context, id),
+        ),
+        IconButton(
           tooltip: context.tr('Renommer', 'Rename'),
           icon: const Icon(Icons.edit_rounded),
           onPressed: () async {
@@ -249,8 +271,16 @@ class PlaylistScreen extends StatelessWidget {
 }
 
 class TrackListScreen extends StatelessWidget {
-  const TrackListScreen({super.key, required this.title, required this.tracksOf, this.icon = Icons.queue_music_rounded, this.emptyMessage});
+  const TrackListScreen({
+    super.key,
+    required this.title,
+    required this.tracksOf,
+    this.icon = Icons.queue_music_rounded,
+    this.emptyMessage,
+    this.appBarActions = const [],
+  });
   final String title;
+  final List<Widget> appBarActions;
   final List<Track> Function(Library) tracksOf;
   final IconData icon;
   final String? emptyMessage;
@@ -259,7 +289,7 @@ class TrackListScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final tracks = tracksOf(context.watch<Library>());
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(actions: appBarActions),
       body: ListView(children: [
         CollectionHeader(
           title: title,

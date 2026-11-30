@@ -10,6 +10,7 @@ import 'importer.dart';
 import 'models.dart';
 import 'paths.dart';
 import 'settings.dart';
+import 'smart_rules.dart';
 
 /// Progression d'une tâche d'import (ImportJob du cahier).
 class ImportProgress {
@@ -138,6 +139,33 @@ class Library extends ChangeNotifier {
         return list.where((t) => t.durationMs >= 6 * 60 * 1000).toList();
     }
   }
+
+  // ------------------------------------------- Listes intelligentes perso
+
+  List<SmartPlaylist> get customSmartPlaylists => db.smartPlaylists();
+
+  SmartPlaylist? customSmartPlaylist(int id) => customSmartPlaylists.where((p) => p.id == id).firstOrNull;
+
+  List<Track> evaluateSmart(SmartRules rules) => rules.apply(_visible);
+
+  int createSmartPlaylist(String name, SmartRules rules) {
+    final id = db.createSmartPlaylist(name, rules);
+    notifyListeners();
+    return id;
+  }
+
+  void updateSmartPlaylist(int id, String name, SmartRules rules) {
+    db.updateSmartPlaylist(id, name, rules);
+    notifyListeners();
+  }
+
+  void deleteSmartPlaylist(int id) {
+    db.deleteSmartPlaylist(id);
+    notifyListeners();
+  }
+
+  /// Artistes présents (pour l'éditeur de règles).
+  List<String> get artistNames => artists.map((a) => a.name).toList();
 
   /// Genres présents, du plus fréquent au moins fréquent.
   List<String> get genres {
@@ -365,6 +393,61 @@ class Library extends ChangeNotifier {
     _refreshPlaylists();
   }
 
+  /// Exclut (ou réintègre) tout un album des fondus AutoRemix.
+  void setAlbumExcludedFromRemix(Album album, bool excluded) {
+    for (final t in album.tracks) {
+      db.setExcludedFromRemix(t.id, excluded);
+    }
+    reload();
+  }
+
+  // ------------------------------------------------------- Playlists M3U
+
+  /// Exporte une playlist au format M3U étendu (lisible par VLC, foobar2000…).
+  String exportM3u(int playlistId) {
+    final pl = playlist(playlistId);
+    final b = StringBuffer('#EXTM3U\n#PLAYLIST:${pl?.name ?? 'FLŌ'}\n');
+    for (final t in resolve(pl?.trackIds ?? const [])) {
+      final who = t.displayArtist.isEmpty ? t.title : '${t.displayArtist} - ${t.title}';
+      b.write('#EXTINF:${t.durationMs ~/ 1000},$who\n${paths.resolve(t.path)}\n');
+    }
+    return b.toString();
+  }
+
+  /// Importe une playlist M3U/M3U8 : les fichiers déjà connus sont reliés,
+  /// les autres sont importés s'ils existent. Retourne (id, trouvés, manquants).
+  Future<(int, int, int)> importM3u(String content, {required String baseDir, required String name}) async {
+    final ids = <int>[];
+    var missing = 0;
+    var title = name;
+    final byPath = {for (final t in _byId.values) paths.resolve(t.path): t.id};
+    final toImport = <String>[];
+    final order = <String>[];
+    for (final raw in const LineSplitter().convert(content)) {
+      final line = raw.trim().replaceFirst('\uFEFF', '');
+      if (line.startsWith('#PLAYLIST:')) title = line.substring(10).trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      var path = line.startsWith('file://') ? Uri.parse(line).toFilePath() : line;
+      if (!p.isAbsolute(path)) path = p.normalize(p.join(baseDir, path.replaceAll('\\', p.separator)));
+      order.add(path);
+      if (!byPath.containsKey(path)) {
+        if (File(path).existsSync() && isSupportedMedia(path)) {
+          toImport.add(path);
+        } else {
+          missing++;
+        }
+      }
+    }
+    if (toImport.isNotEmpty) await importPaths(toImport, mode: ImportMode.reference);
+    final fresh = {for (final t in _byId.values) paths.resolve(t.path): t.id};
+    for (final path in order) {
+      final id = fresh[path];
+      if (id != null) ids.add(id);
+    }
+    final id = createPlaylist(title.isEmpty ? name : title, ids);
+    return (id, ids.length, missing);
+  }
+
   // -------------------------------------------------------------- Doublons
 
   List<DuplicateGroup> duplicates() => Duplicates.find(_visible);
@@ -458,6 +541,9 @@ class Library extends ChangeNotifier {
       'playlists': [
         for (final pl in db.playlists()) {'name': pl.name, 'tracks': pl.trackIds}
       ],
+      'smartPlaylists': [
+        for (final sp in db.smartPlaylists()) {'name': sp.name, 'rules': sp.rules.toJson()}
+      ],
       'settings': settings.toJson(),
     };
     return const JsonEncoder.withIndent('  ').convert(data);
@@ -494,6 +580,12 @@ class Library extends ChangeNotifier {
       var name = pl['name'] as String;
       if (existing.contains(name)) name = '$name (restaurée)';
       db.createPlaylist(name, trackIds: ids);
+    }
+    final existingSmart = db.smartPlaylists().map((p) => p.name).toSet();
+    for (final sp in ((data['smartPlaylists'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
+      final name = sp['name'] as String;
+      if (existingSmart.contains(name)) continue;
+      db.createSmartPlaylist(name, SmartRules.fromJson(sp['rules'] as Map<String, dynamic>));
     }
     if (data['settings'] is Map<String, dynamic>) await settings.restoreJson(data['settings'] as Map<String, dynamic>);
     reload();

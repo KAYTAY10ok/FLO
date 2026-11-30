@@ -1,6 +1,7 @@
 import 'package:sqlite3/sqlite3.dart';
 
 import 'models.dart';
+import 'smart_rules.dart';
 
 /// Catalogue local SQLite de FLŌ.
 ///
@@ -15,7 +16,7 @@ class FloDatabase {
   factory FloDatabase.inMemory() => FloDatabase._(sqlite3.openInMemory());
 
   final Database _db;
-  static const schemaVersion = 1;
+  static const schemaVersion = 2;
 
   void dispose() => _db.close();
 
@@ -106,6 +107,17 @@ class FloDatabase {
         );
 
         PRAGMA user_version = 1;
+      ''');
+    }
+    if (v < 2) {
+      _db.execute('''
+        CREATE TABLE smart_playlists (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          rules TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        PRAGMA user_version = 2;
       ''');
     }
   }
@@ -295,6 +307,24 @@ class FloDatabase {
   void purgeTrash({Duration age = const Duration(days: 30)}) => _db.execute(
       'DELETE FROM playlists WHERE deleted_at IS NOT NULL AND deleted_at < ?',
       [DateTime.now().subtract(age).millisecondsSinceEpoch]);
+
+  // ----------------------------------------------------- Listes intelligentes
+
+  List<SmartPlaylist> smartPlaylists() => _db
+      .select('SELECT id, name, rules FROM smart_playlists ORDER BY created_at')
+      .map((r) => SmartPlaylist(id: r['id'] as int, name: r['name'] as String, rules: SmartRules.decode(r['rules'] as String)))
+      .toList();
+
+  int createSmartPlaylist(String name, SmartRules rules) {
+    _db.execute('INSERT INTO smart_playlists (name, rules, created_at) VALUES (?, ?, ?)',
+        [name, rules.encode(), DateTime.now().millisecondsSinceEpoch]);
+    return _db.lastInsertRowId;
+  }
+
+  void updateSmartPlaylist(int id, String name, SmartRules rules) =>
+      _db.execute('UPDATE smart_playlists SET name = ?, rules = ? WHERE id = ?', [name, rules.encode(), id]);
+
+  void deleteSmartPlaylist(int id) => _db.execute('DELETE FROM smart_playlists WHERE id = ?', [id]);
 
   // ------------------------------------------------------------ Dossiers suivis
 

@@ -495,7 +495,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   String _currentFilters() =>
-      AudioFilters.build(eq: settings.eqPreset, normalize: settings.normalize, limiter: settings.limiter);
+      AudioFilters.build(eq: settings.eqPreset, normalize: settings.normalize, limiter: settings.limiter, custom: settings.customEq);
 
   void _onSettings() {
     final f = _currentFilters();

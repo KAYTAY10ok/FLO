@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../core/library.dart';
 import '../../core/settings.dart';
 import '../../platform/window_service.dart';
+import '../../player/audio_filters.dart';
 import '../../player/crossfade.dart';
 import '../i18n.dart';
 import '../import_actions.dart';
@@ -104,9 +105,17 @@ class SettingsScreen extends StatelessWidget {
                 value: s.eqPreset,
                 underline: const SizedBox(),
                 items: [for (final e in EqPreset.values) DropdownMenuItem(value: e, child: Text(eqName(context, e)))],
-                onChanged: (v) => s.eqPreset = v ?? EqPreset.flat,
+                onChanged: (v) {
+                  final preset = v ?? EqPreset.flat;
+                  // Passer en personnalisé part des réglages du préréglage courant.
+                  if (preset == EqPreset.custom && s.eqPreset != EqPreset.custom) {
+                    s.customEq = List.of(AudioFilters.presets[s.eqPreset] ?? const [0, 0, 0, 0, 0]);
+                  }
+                  s.eqPreset = preset;
+                },
               ),
             ),
+            if (s.eqPreset == EqPreset.custom) const _EqBands(),
             SwitchListTile(
               title: Text(context.tr('Normalisation du volume', 'Volume normalization')),
               subtitle: Text(context.tr('Égalise le volume perçu entre les titres', 'Evens out loudness between tracks')),
@@ -371,4 +380,48 @@ String eqName(BuildContext context, EqPreset e) => switch (e) {
       EqPreset.electronic => context.tr('Électro', 'Electronic'),
       EqPreset.acoustic => context.tr('Acoustique', 'Acoustic'),
       EqPreset.night => context.tr('Nuit (doux)', 'Night (soft)'),
+      EqPreset.custom => context.tr('Personnalisé', 'Custom'),
     };
+
+/// Égaliseur personnalisé : une glissière verticale par bande, de -12 à +12 dB.
+class _EqBands extends StatelessWidget {
+  const _EqBands();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Settings>();
+    final gains = s.customEq;
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: SizedBox(
+        height: 190,
+        child: Row(children: [
+          for (var i = 0; i < gains.length; i++)
+            Expanded(
+              child: Column(children: [
+                Text('${gains[i] > 0 ? '+' : ''}${gains[i].toStringAsFixed(0)}', style: t.textTheme.labelSmall),
+                Expanded(
+                  child: RotatedBox(
+                    quarterTurns: 3,
+                    child: Slider(
+                      value: gains[i],
+                      min: -12,
+                      max: 12,
+                      divisions: 24,
+                      semanticFormatterCallback: (v) => '${AudioFilters.bandLabels[i]} : ${v.toStringAsFixed(0)} dB',
+                      onChanged: (v) {
+                        final next = List.of(gains)..[i] = v;
+                        s.customEq = next;
+                      },
+                    ),
+                  ),
+                ),
+                Text(AudioFilters.bandLabels[i], style: t.textTheme.labelSmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+              ]),
+            ),
+        ]),
+      ),
+    );
+  }
+}

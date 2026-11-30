@@ -13,6 +13,8 @@ import '../widgets/common.dart';
 import '../widgets/track_tile.dart';
 import 'detail_screens.dart';
 import 'duplicates_screen.dart';
+import 'smart_editor.dart';
+import '../playlist_files.dart';
 
 enum TrackSort { title, artist, added, duration, plays }
 
@@ -230,7 +232,25 @@ class PlaylistsTab extends StatelessWidget {
           subtitle: Text(context.tr('${p.trackIds.length} titre(s)', '${p.trackIds.length} track(s)')),
           onTap: () => pushPage(context, PlaylistScreen(id: p.id)),
         ),
+      ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.file_open_outlined)),
+        title: Text(context.tr('Importer une playlist (M3U)', 'Import a playlist (M3U)')),
+        onTap: () => importPlaylistM3u(context),
+      ),
       SectionHeader(context.tr('Listes intelligentes', 'Smart playlists')),
+      ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.auto_awesome_motion_rounded)),
+        title: Text(context.tr('Nouvelle liste intelligente', 'New smart playlist')),
+        subtitle: Text(context.tr('Genre, artiste, écoutes, date d\'ajout, durée…', 'Genre, artist, plays, date added, length…')),
+        onTap: () => pushPage(context, const SmartPlaylistEditor()),
+      ),
+      for (final sp in library.customSmartPlaylists)
+        ListTile(
+          leading: CircleAvatar(backgroundColor: Theme.of(context).colorScheme.tertiaryContainer, child: const Icon(Icons.auto_awesome_rounded)),
+          title: Text(sp.name),
+          subtitle: Text(context.tr('${library.evaluateSmart(sp.rules).length} titre(s)', '${library.evaluateSmart(sp.rules).length} track(s)')),
+          onTap: () => openCustomSmartPlaylist(context, sp),
+        ),
       for (final k in SmartPlaylistKind.values)
         ListTile(
           leading: CircleAvatar(backgroundColor: Theme.of(context).colorScheme.secondaryContainer, child: Icon(smartPlaylistIcon(k))),

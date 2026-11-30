@@ -52,6 +52,7 @@ dependencies:
   audio_session: ^0.2.4
   desktop_drop: ^0.8.0
   cupertino_ui: ^1.1.7
+  nativeapi: ^0.6.2
 
 dev_dependencies:
   flutter_test:
@@ -75,6 +76,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - assets/tray-icon.png
+    - assets/tray-icon.ico
 
   # To add assets to your application, add an assets section, like this:
   # assets:

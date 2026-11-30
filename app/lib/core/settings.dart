@@ -7,7 +7,7 @@ enum FloThemeMode { adaptive, dark, oled, light, glass, system }
 
 enum ImportMode { copy, reference }
 
-enum EqPreset { flat, bass, vocal, treble, rock, electronic, acoustic, night }
+enum EqPreset { flat, bass, vocal, treble, rock, electronic, acoustic, night, custom }
 
 /// Réglages persistants. Chaque valeur a un défaut et peut être réinitialisée.
 class Settings extends ChangeNotifier {
@@ -69,6 +69,15 @@ class Settings extends ChangeNotifier {
   set limiter(bool v) => _set('limiter', v);
   EqPreset get eqPreset => _enum('eqPreset', EqPreset.values, EqPreset.flat);
   set eqPreset(EqPreset v) => _set('eqPreset', v);
+
+  /// Gains (dB) de l'égaliseur personnalisé, une valeur par bande.
+  List<double> get customEq {
+    final raw = _prefs.getString('customEq');
+    final values = raw?.split(',').map(double.tryParse).whereType<double>().toList() ?? const <double>[];
+    return values.length == 5 ? values : List.filled(5, 0);
+  }
+
+  set customEq(List<double> v) => _set('customEq', v.map((g) => g.clamp(-12, 12).toStringAsFixed(1)).join(','));
   bool get smartQueue => _prefs.getBool('smartQueue') ?? true;
   set smartQueue(bool v) => _set('smartQueue', v);
   bool get skipMissing => _prefs.getBool('skipMissing') ?? true;
@@ -114,7 +123,7 @@ class Settings extends ChangeNotifier {
 
   static const _sections = {
     'appearance': ['themeMode', 'animationIntensity', 'blurIntensity', 'colorIntensity', 'reduceMotion', 'textScale', 'language'],
-    'audio': ['remixMode', 'crossfadeSeconds', 'normalize', 'limiter', 'eqPreset', 'smartQueue', 'skipMissing'],
+    'audio': ['remixMode', 'crossfadeSeconds', 'normalize', 'limiter', 'eqPreset', 'customEq', 'smartQueue', 'skipMissing'],
     'library': ['importMode', 'autoGroupDuplicates'],
     'privacy': ['keepHistory', 'keepSearchHistory', 'recommendations'],
     'windows': ['miniPlayerOpacity'],

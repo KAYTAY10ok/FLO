@@ -7,6 +7,8 @@ import 'package:flo/core/settings.dart';
 import 'package:flo/platform/window_service.dart';
 import 'package:flo/player/player_controller.dart';
 import 'package:flo/ui/app.dart';
+import 'package:flo/ui/screens/library_screen.dart';
+import 'package:flo/ui/screens/smart_editor.dart';
 import 'package:flo/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -159,6 +161,51 @@ void main() {
     await tester.tap(find.byTooltip('File d\'attente'));
     await tester.pumpAndSettle();
     expect(find.text('À suivre'), findsOneWidget);
+  });
+
+  testWidgets('iPhone : liste intelligente et égaliseur personnalisé', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.library_music_outlined));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.widgetWithText(Tab, 'Playlists'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Tab, 'Playlists'));
+    await tester.pumpAndSettle();
+    final tab = find.descendant(of: find.byType(PlaylistsTab), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.text('Nouvelle liste intelligente'), 200, scrollable: tab);
+    await tester.drag(tab, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nouvelle liste intelligente'));
+    await tester.pumpAndSettle();
+    final editor = find.descendant(of: find.descendant(of: find.byType(SmartPlaylistEditor), matching: find.byType(ListView)).first, matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.text('Aperçu : 6 titre(s)'), 300, scrollable: editor);
+    expect(find.text('Aperçu : 6 titre(s)'), findsOneWidget);
+    await tester.drag(editor, const Offset(0, 3000)); // retour en haut
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('smart-name')), 'Rock seulement');
+    await tester.pumpAndSettle();
+    expect(find.byType(SmartPlaylistEditor), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(SmartPlaylistEditor), matching: find.text('Tous')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rock').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(SmartPlaylistEditor), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Aperçu : 3 titre(s)'), 300, scrollable: editor);
+    expect(find.text('Aperçu : 3 titre(s)'), findsOneWidget);
+    await tester.tap(find.text('Enregistrer'));
+    await tester.pumpAndSettle();
+    expect(library.customSmartPlaylists.single.name, 'Rock seulement');
+    expect(library.evaluateSmart(library.customSmartPlaylists.single.rules).length, 3);
+
+    settings.eqPreset = EqPreset.custom;
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+    final list = find.byType(Scrollable).last;
+    await tester.scrollUntilVisible(find.text('14 kHz'), 300, scrollable: list);
+    await tester.pumpAndSettle();
+    expect(find.text('60 Hz'), findsOneWidget);
   });
 
   testWidgets('Premier lancement : introduction puis accueil', (tester) async {

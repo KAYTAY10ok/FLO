@@ -9,10 +9,12 @@ import 'core/library.dart';
 import 'core/paths.dart';
 import 'core/settings.dart';
 import 'platform/system_media.dart';
+import 'platform/tray_service.dart';
 import 'platform/window_service.dart';
 import 'player/deck.dart';
 import 'player/player_controller.dart';
 import 'ui/app.dart';
+import 'ui/i18n.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
@@ -28,6 +30,9 @@ Future<void> main() async {
   await player.restore();
   final adaptive = AdaptiveTheme(player, settings);
   unawaited(SystemMedia.attach(player));
+  // Libellés de l'icône de notification Windows, selon la langue choisie.
+  final english = FloLanguage.resolve(settings.language) == 'en';
+  unawaited(TrayService.attach(player, tr: (fr, en) => english ? en : fr));
 
   runApp(MultiProvider(
     providers: [

@@ -19,12 +19,14 @@ class AudioFilters {
     EqPreset.night: [-3, -1, 1, 1, -3],
   };
 
-  static String build({required EqPreset eq, required bool normalize, required bool limiter}) {
+  static const bandLabels = ['60 Hz', '230 Hz', '910 Hz', '3,6 kHz', '14 kHz'];
+
+  static String build({required EqPreset eq, required bool normalize, required bool limiter, List<double>? custom}) {
     final f = <String>[];
-    final gains = presets[eq]!;
+    final gains = eq == EqPreset.custom ? (custom ?? const [0, 0, 0, 0, 0]) : presets[eq]!;
     for (var i = 0; i < bands.length; i++) {
       if (gains[i] == 0) continue;
-      f.add('lavfi=[equalizer=f=${bands[i]}:t=o:w=1.5:g=${gains[i]}]');
+      f.add('lavfi=[equalizer=f=${bands[i]}:t=o:w=1.5:g=${gains[i].toStringAsFixed(1)}]');
     }
     if (normalize) f.add('lavfi=[dynaudnorm=f=250:g=15:p=0.9]');
     // Le limiteur protège surtout quand l'égaliseur ajoute du gain.

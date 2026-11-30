@@ -63,6 +63,16 @@ class WindowService extends ChangeNotifier {
     }
   }
 
+  /// Ramène la fenêtre au premier plan (depuis l'icône de notification).
+  Future<void> showMain() async {
+    final w = _window;
+    if (w == null) return;
+    if (_mini) await setMini(false);
+    w.show();
+    w.restore();
+    w.focus();
+  }
+
   Future<void> setOpacity(double v) async {
     if (_mini) _window?.opacity = v;
   }
