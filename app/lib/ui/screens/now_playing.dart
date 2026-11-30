@@ -14,8 +14,9 @@ import '../widgets/track_tile.dart';
 
 enum _Panel { none, queue, lyrics }
 
-/// Lecteur plein écran (E4). Sur grand écran, la file ou les paroles
-/// s'affichent à droite de la pochette.
+/// Lecteur plein écran (E4) : la pochette occupe tout l'écran, on la fait
+/// glisser pour changer de titre ; titre en très grand par-dessus.
+/// Sur grand écran, la file ou les paroles s'affichent à droite.
 class NowPlayingScreen extends StatefulWidget {
   const NowPlayingScreen({super.key});
   @override
@@ -31,31 +32,31 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   Widget build(BuildContext context) {
     final track = context.select<PlayerController, Track?>((p) => p.current);
     final wide = MediaQuery.sizeOf(context).width >= 900;
-    final s = context.watch<Settings>();
+    final scheme = Theme.of(context).colorScheme;
+    Widget body;
+    if (track == null) {
+      body = Backdrop(child: SafeArea(child: Column(children: [_topBar(context, null), Expanded(child: EmptyState(icon: Icons.music_off_rounded, title: context.tr('Rien en lecture', 'Nothing playing')))])));
+    } else if (!wide && _panel != _Panel.none) {
+      body = Backdrop(vivid: true, child: SafeArea(child: Column(children: [_topBar(context, track), Expanded(child: _compactPanel(context, track))])));
+    } else {
+      final stage = _Stage(
+        topBar: _topBar(context, track),
+        info: _info(context, track),
+      );
+      body = wide
+          ? Row(children: [
+              Expanded(child: stage),
+              if (_panel != _Panel.none) SizedBox(width: 420, child: Backdrop(vivid: true, child: SafeArea(child: _panelView(context, track)))),
+            ])
+          : stage;
+    }
     return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Backdrop(
-        vivid: true,
-        child: SafeArea(
-          child: GestureDetector(
-            onVerticalDragEnd: (d) {
-              if ((d.primaryVelocity ?? 0) > 600) Navigator.maybePop(context);
-            },
-            child: Column(children: [
-              _topBar(context, track),
-              Expanded(
-                child: track == null
-                    ? EmptyState(icon: Icons.music_off_rounded, title: context.tr('Rien en lecture', 'Nothing playing'))
-                    : wide
-                        ? Row(children: [
-                            Expanded(child: _main(context, track, s)),
-                            if (_panel != _Panel.none) SizedBox(width: 420, child: _panelView(context, track)),
-                          ])
-                        : (_panel == _Panel.none ? _main(context, track, s) : _compactPanel(context, track)),
-              ),
-            ]),
-          ),
-        ),
+      backgroundColor: scheme.surface,
+      body: GestureDetector(
+        onVerticalDragEnd: (d) {
+          if ((d.primaryVelocity ?? 0) > 600) Navigator.maybePop(context);
+        },
+        child: body,
       ),
     );
   }
@@ -70,7 +71,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           ),
           Expanded(
             child: Column(children: [
-              Text(context.tr('EN LECTURE', 'NOW PLAYING'), style: Theme.of(context).textTheme.labelSmall?.copyWith(letterSpacing: 2)),
+              Text(context.tr('EN LECTURE', 'NOW PLAYING'), style: Theme.of(context).textTheme.labelSmall?.copyWith(letterSpacing: 2, fontWeight: FontWeight.w700)),
               if (track != null && track.album.isNotEmpty)
                 Text(track.album, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelMedium),
             ]),
@@ -86,73 +87,60 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         ]),
       );
 
-  Widget _main(BuildContext context, Track track, Settings s) {
+  /// Bloc du bas : grand titre, artiste, progression, commandes.
+  Widget _info(BuildContext context, Track track) {
     final t = Theme.of(context);
-    final playing = context.select<PlayerController, bool>((p) => p.playing);
-    final scale = s.reduceMotion ? 1.0 : (playing ? 1.0 : 0.88);
-    return LayoutBuilder(builder: (context, box) {
-      final artSize = (box.maxWidth - 48).clamp(160.0, (box.maxHeight - 300).clamp(160.0, 520.0));
-      return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        AnimatedScale(
-          scale: scale,
-          duration: Duration(milliseconds: (350 * s.animationIntensity).round()),
-          curve: Curves.easeOutBack,
-          child: AnimatedSwitcher(
-            duration: s.reduceMotion ? Duration.zero : const Duration(milliseconds: 500),
-            child: Container(
-              key: ValueKey(track.artwork ?? track.id),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(22),
-                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 40, offset: const Offset(0, 18))],
+    final wide = MediaQuery.sizeOf(context).width >= 600;
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                track.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: t.textTheme.displaySmall?.copyWith(fontSize: wide ? 56 : 42, height: 1.0, fontWeight: FontWeight.w900, letterSpacing: -1.6),
               ),
-              child: Artwork(artwork: track.artwork, size: artSize, radius: 22, seed: track.album + track.title),
-            ),
+              const SizedBox(height: 6),
+              Text(track.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium?.copyWith(color: t.colorScheme.onSurface.withValues(alpha: 0.7))),
+            ]),
           ),
-        ),
-        const SizedBox(height: 28),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.headlineSmall),
-                Text(track.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-              ]),
-            ),
-            const FavoriteButton(),
-          ]),
-        ),
-        const SizedBox(height: 8),
-        const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: SeekBar()),
-        const SizedBox(height: 8),
-        const TransportControls(size: 72),
-        const SizedBox(height: 12),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-          IconButton(
-            tooltip: context.tr('Paroles', 'Lyrics'),
-            isSelected: _panel == _Panel.lyrics,
-            icon: const Icon(Icons.lyrics_outlined),
-            selectedIcon: const Icon(Icons.lyrics_rounded),
-            onPressed: () => _toggle(_Panel.lyrics),
-          ),
-          const RemixButton(),
-          const SleepButton(),
-          if (MediaQuery.sizeOf(context).width >= 600) const VolumeSlider(),
-          IconButton(
-            tooltip: context.tr('File d\'attente', 'Queue'),
-            isSelected: _panel == _Panel.queue,
-            icon: const Icon(Icons.queue_music_rounded),
-            onPressed: () => _toggle(_Panel.queue),
-          ),
+          const FavoriteButton(),
         ]),
-      ]);
-    });
+      ),
+      const SizedBox(height: 12),
+      const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: SeekBar()),
+      const SizedBox(height: 4),
+      const Center(child: TransportControls(size: 72)),
+      const SizedBox(height: 8),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+        IconButton(
+          tooltip: context.tr('Paroles', 'Lyrics'),
+          isSelected: _panel == _Panel.lyrics,
+          icon: const Icon(Icons.lyrics_outlined),
+          selectedIcon: const Icon(Icons.lyrics_rounded),
+          onPressed: () => _toggle(_Panel.lyrics),
+        ),
+        const RemixButton(),
+        const SleepButton(),
+        if (wide) const VolumeSlider(),
+        IconButton(
+          tooltip: context.tr('File d\'attente', 'Queue'),
+          isSelected: _panel == _Panel.queue,
+          icon: const Icon(Icons.queue_music_rounded),
+          onPressed: () => _toggle(_Panel.queue),
+        ),
+      ]),
+      const SizedBox(height: 8),
+    ]);
   }
 
   Widget _compactPanel(BuildContext context, Track track) => Column(children: [
         ListTile(
           leading: Artwork(artwork: track.artwork, size: 48, radius: 8, seed: track.title),
-          title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
           subtitle: Text(track.displayArtist, maxLines: 1),
           trailing: const FavoriteButton(),
         ),
@@ -171,6 +159,115 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         _Panel.lyrics => LyricsView(track: track),
         _Panel.none => const SizedBox(),
       };
+}
+
+/// Scène : carrousel de pochettes plein cadre + voiles + contenu par-dessus.
+class _Stage extends StatelessWidget {
+  const _Stage({required this.topBar, required this.info});
+  final Widget topBar;
+  final Widget info;
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = Theme.of(context).colorScheme.surface;
+    final base = Theme.of(context).brightness == Brightness.dark ? Colors.black : surface;
+    return Stack(fit: StackFit.expand, children: [
+      const ArtworkCarousel(),
+      // Voiles : lisibilité en haut et fondu profond sous le texte.
+      IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [base.withValues(alpha: 0.55), base.withValues(alpha: 0), base.withValues(alpha: 0), base.withValues(alpha: 0.85), base],
+              stops: const [0, 0.18, 0.4, 0.68, 1],
+            ),
+          ),
+        ),
+      ),
+      SafeArea(
+        child: Column(children: [
+          topBar,
+          const Spacer(),
+          info,
+        ]),
+      ),
+    ]);
+  }
+}
+
+/// Pochettes de la file en plein cadre : glisser à gauche ou à droite change
+/// de titre ; un changement venu d'ailleurs fait défiler le carrousel.
+class ArtworkCarousel extends StatefulWidget {
+  const ArtworkCarousel({super.key});
+  @override
+  State<ArtworkCarousel> createState() => _ArtworkCarouselState();
+}
+
+class _ArtworkCarouselState extends State<ArtworkCarousel> {
+  late final PlayerController _player = context.read<PlayerController>();
+  late final PageController _pages = PageController(initialPage: _player.queue.index.clamp(0, 1 << 30));
+  bool _dragging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _player.addListener(_sync);
+  }
+
+  @override
+  void dispose() {
+    _player.removeListener(_sync);
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _sync() {
+    if (!mounted || _dragging || !_pages.hasClients) return;
+    final target = _player.queue.index;
+    final current = _pages.page?.round() ?? target;
+    if (target < 0 || target == current) return;
+    if ((target - current).abs() > 2 || context.read<Settings>().reduceMotion) {
+      _pages.jumpToPage(target);
+    } else {
+      _pages.animateToPage(target, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = context.select<PlayerController, List<int>>((p) => p.queue.items);
+    final library = context.read<Library>();
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n is ScrollStartNotification && n.dragDetails != null) _dragging = true;
+        if (n is ScrollEndNotification && _dragging) {
+          _dragging = false;
+          final i = _pages.page?.round();
+          if (i != null && i != _player.queue.index) _player.jumpTo(i);
+        }
+        return false;
+      },
+      child: PageView.builder(
+        controller: _pages,
+        itemCount: items.length,
+        itemBuilder: (context, i) {
+          final t = library.byId(items[i]);
+          return AnimatedBuilder(
+            animation: _pages,
+            builder: (context, child) {
+              // Léger effet de profondeur pendant le glissement.
+              final page = _pages.hasClients && _pages.position.haveDimensions ? (_pages.page ?? i.toDouble()) : i.toDouble();
+              final d = (page - i).abs().clamp(0.0, 1.0);
+              return Transform.scale(scale: 1 - d * 0.06, child: Opacity(opacity: 1 - d * 0.4, child: child));
+            },
+            child: Artwork(artwork: t?.artwork, fill: true, radius: 0, seed: (t?.album ?? '') + (t?.title ?? '')),
+          );
+        },
+      ),
+    );
+  }
 }
 
 /// File d'attente (E5) : en cours, à suivre, réordonnable.

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/models.dart';
 import '../core/settings.dart';
 import '../platform/window_service.dart';
 import '../player/player_controller.dart';
@@ -150,8 +151,9 @@ class _ShellState extends State<Shell> {
         bottomNavigationBar: SafeArea(
           top: false,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const MiniPlayer(),
-            _GlassTabBar(selected: _tab, onSelect: _select, items: dest),
+            // Mini-lecteur seulement dans les listes (Bibliothèque, Recherche).
+            if (_tab == 1 || _tab == 2) const MiniPlayer(),
+            _GlassDock(selected: _tab, onSelect: _select, items: dest),
           ]),
         ),
       );
@@ -192,47 +194,85 @@ class _ShellState extends State<Shell> {
   }
 }
 
-/// Barre d'onglets flottante en verre : icônes seules, libellé sous l'onglet actif.
-class _GlassTabBar extends StatelessWidget {
-  const _GlassTabBar({required this.selected, required this.onSelect, required this.items});
+/// Dock flottant en verre : deux onglets, la pochette en cours au centre
+/// (ouvre le lecteur), deux onglets.
+class _GlassDock extends StatelessWidget {
+  const _GlassDock({required this.selected, required this.onSelect, required this.items});
   final int selected;
   final ValueChanged<int> onSelect;
   final List<(IconData, IconData, String)> items;
 
+  Widget _tab(BuildContext context, int i) {
+    final on = Theme.of(context).colorScheme.onSurface;
+    final active = i == selected;
+    return Expanded(
+      child: Semantics(
+        selected: active,
+        button: true,
+        label: items[i].$3,
+        child: InkResponse(
+          onTap: () => onSelect(i),
+          radius: 30,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(active ? items[i].$2 : items[i].$1, color: on.withValues(alpha: active ? 1 : 0.45), size: 24),
+            const SizedBox(height: 4),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: active ? 4 : 0,
+              height: 4,
+              decoration: BoxDecoration(color: on, shape: BoxShape.circle),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final track = context.select<PlayerController, Track?>((p) => p.current);
+    final playing = context.select<PlayerController, bool>((p) => p.playing);
     final on = Theme.of(context).colorScheme.onSurface;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 0, 28, 8),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
       child: Glass(
-        radius: 30,
+        radius: 34,
         child: SizedBox(
-          height: 60,
+          height: 68,
           child: Row(children: [
-            for (var i = 0; i < items.length; i++)
-              Expanded(
-                child: Semantics(
-                  selected: i == selected,
-                  button: true,
-                  label: items[i].$3,
-                  child: InkResponse(
-                    onTap: () => onSelect(i),
-                    radius: 32,
-                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Icon(i == selected ? items[i].$2 : items[i].$1, color: on.withValues(alpha: i == selected ? 1 : 0.45), size: 24),
-                      AnimatedSize(
-                        duration: const Duration(milliseconds: 200),
-                        child: i == selected
-                            ? Padding(
-                                padding: const EdgeInsets.only(top: 2),
-                                child: Text(items[i].$3, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: on)),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                    ]),
+            _tab(context, 0),
+            _tab(context, 1),
+            Semantics(
+              button: true,
+              label: track == null ? context.tr('Tout lire', 'Play all') : context.tr('Ouvrir le lecteur', 'Open player'),
+              child: GestureDetector(
+                onTap: () {
+                  if (track == null) {
+                    context.read<PlayerController>().play();
+                  } else {
+                    openNowPlaying(context);
+                  }
+                },
+                onLongPress: track == null ? null : () => context.read<PlayerController>().togglePlay(),
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  margin: const EdgeInsets.symmetric(horizontal: 6),
+                  padding: const EdgeInsets.all(2.5),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: on.withValues(alpha: playing ? 0.9 : 0.25), width: 1.5),
+                  ),
+                  child: ClipOval(
+                    child: track == null
+                        ? ColoredBox(color: on.withValues(alpha: 0.08), child: Icon(Icons.play_arrow_rounded, color: on))
+                        : Artwork(artwork: track.artwork, size: 51, radius: 0, seed: track.album + track.title),
                   ),
                 ),
               ),
+            ),
+            _tab(context, 2),
+            _tab(context, 3),
           ]),
         ),
       ),

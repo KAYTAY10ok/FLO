@@ -50,7 +50,7 @@ class HomeScreen extends StatelessWidget {
       body: CustomScrollView(slivers: [
         SliverAppBar.large(
           backgroundColor: Colors.transparent,
-          title: Text(_greeting(context)),
+          title: Text(_greeting(context), style: t.textTheme.headlineMedium?.copyWith(fontSize: 40)),
           actions: [
             if (!isDesktopLayout(context)) Padding(padding: const EdgeInsets.only(right: 20), child: FloLogo(size: 18, color: t.colorScheme.onSurface)),
           ],

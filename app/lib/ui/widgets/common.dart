@@ -10,13 +10,16 @@ import '../theme.dart';
 
 /// Pochette avec repli dégradé + initiale quand le fichier n'en a pas.
 class Artwork extends StatelessWidget {
-  const Artwork({super.key, required this.artwork, this.size, this.radius = 12, this.seed = '', this.icon = Icons.music_note_rounded});
+  const Artwork({super.key, required this.artwork, this.size, this.radius = 12, this.seed = '', this.icon = Icons.music_note_rounded, this.fill = false});
 
   final String? artwork;
   final double? size;
   final double radius;
   final String seed;
   final IconData icon;
+
+  /// Remplit tout l'espace disponible (lecteur plein écran) au lieu d'un carré.
+  final bool fill;
 
   @override
   Widget build(BuildContext context) {
@@ -27,13 +30,14 @@ class Artwork extends StatelessWidget {
       child = Image.file(
         File(path),
         fit: BoxFit.cover,
-        cacheWidth: size == null ? null : (size! * dpr).round(),
+        cacheWidth: size != null ? (size! * dpr).round() : (fill ? (MediaQuery.sizeOf(context).longestSide * dpr).round() : null),
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => _placeholder(context),
       );
     } else {
       child = _placeholder(context);
     }
+    if (fill) return SizedBox.expand(child: child);
     return SizedBox(
       width: size,
       height: size,

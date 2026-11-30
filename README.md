@@ -39,7 +39,7 @@ Tests : `cd app && flutter test` (37 tests).
 
 ## Aperçu
 
-Style « liquid glass » minimaliste : la pochette en cours, floutée, sert de fond, sous des surfaces translucides. Captures prises avec la vraie app et des morceaux de test aux pochettes unies :
+Style sombre et minimaliste : lecteur avec la pochette en plein écran (glisser pour changer de titre) et titre en très grand, fond flou aux couleurs de la pochette, dock en verre avec la pochette en cours au centre. Captures prises avec la vraie app et des morceaux de test aux pochettes unies :
 
 ![iPhone](docs/captures/iphone.png)
 ![Windows](docs/captures/windows.png)
