@@ -1,0 +1,61 @@
+name: Release automatique
+
+# À chaque fusion sur main qui change la version de l'app (app/pubspec.yaml) :
+# si cette version n'a pas encore de release, crée l'étiquette vX.Y.Z et la
+# release (notes : docs/release-notes/vX.Y.Z.md), puis construit et attache
+# l'installateur Windows, la version portable et l'IPA iPhone.
+on:
+  push:
+    branches: [main]
+    paths: ['app/pubspec.yaml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  create:
+    name: Créer la release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      created: ${{ steps.release.outputs.created }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version de l'app
+        id: version
+        run: |
+          V=$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' app/pubspec.yaml)
+          test -n "$V"
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+      - name: Release (si elle n'existe pas déjà)
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "La release $TAG existe déjà."
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          NOTES="docs/release-notes/$TAG.md"
+          if [ -f "$NOTES" ]; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "FLŌ ${TAG#v}" --notes-file "$NOTES" --latest
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "FLŌ ${TAG#v}" --generate-notes --latest
+          fi
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Construire et attacher
+    needs: create
+    if: ${{ needs.create.outputs.created == 'true' }}
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.create.outputs.tag }}
+      platform: all
+    secrets: inherit

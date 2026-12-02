@@ -5,6 +5,7 @@ import '../../core/library.dart';
 import '../../core/models.dart';
 import '../i18n.dart';
 import '../widgets/common.dart';
+import '../theme.dart';
 
 /// Sélection multiple de titres à ajouter à une playlist (ouverte à sa création).
 class TrackPickerScreen extends StatefulWidget {
@@ -76,7 +77,7 @@ class _TrackPickerScreenState extends State<TrackPickerScreen> {
                   onChanged: inside
                       ? null
                       : (v) => setState(() => v == true ? _selected.add(t.id) : _selected.remove(t.id)),
-                  secondary: Artwork(artwork: t.artwork, size: 44, radius: 8, seed: t.album + t.title),
+                  secondary: Artwork(artwork: t.artwork, size: 44, radius: FloRadius.xs, seed: t.album + t.title),
                   title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Text(inside ? context.tr('Déjà dans la playlist', 'Already in playlist') : t.displayArtist, maxLines: 1),
                   controlAffinity: ListTileControlAffinity.trailing,

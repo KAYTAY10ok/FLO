@@ -10,13 +10,31 @@ import '../core/settings.dart';
 import '../player/player_controller.dart';
 import 'widgets/backdrop.dart';
 
-/// Couleurs de la marque FLŌ.
+/// Couleurs de FLŌ : neutres (noir, gris, blanc) et un seul accent.
 class FloColors {
-  static const night = Color(0xFF0B0E1A);
+  /// Accent : rose-rouge, utilisé avec parcimonie (bouton principal, sélection).
+  static const accent = Color(0xFFFF3D5E);
+  static const night = Color(0xFF0A0A0B);
+  static const day = Color(0xFFF5F5F7);
   static const indigo = Color(0xFF5B7CFA);
   static const coral = Color(0xFFFF6F61);
   static const amber = Color(0xFFFFB547);
   static const mist = Color(0xFFE8ECFF);
+}
+
+/// Rayons : petits et réguliers (pas de pastilles partout).
+class FloRadius {
+  /// Pochettes dans les listes.
+  static const xs = 4.0;
+
+  /// Pochettes en grille, petites cartes.
+  static const sm = 6.0;
+
+  /// Boutons, champs, cartes.
+  static const md = 10.0;
+
+  /// Feuilles, dialogues, barres flottantes.
+  static const lg = 14.0;
 }
 
 /// Thème adaptatif : extrait la palette de la pochette en cours.
@@ -80,7 +98,7 @@ class AdaptiveTheme extends ChangeNotifier {
 }
 
 class FloTheme {
-  static const radius = 18.0;
+  static const radius = FloRadius.md;
 
   static bool isGlass(Settings s) => s.themeMode == FloThemeMode.glass;
 
@@ -90,25 +108,58 @@ class FloTheme {
         _ => Brightness.dark,
       };
 
+  /// Accent : fixe, ou tiré de la pochette en mode adaptatif.
+  static Color accent(Settings s, AdaptiveTheme adaptive) => s.themeMode == FloThemeMode.adaptive
+      ? Color.lerp(FloColors.accent, adaptive.accent, s.colorIntensity)!
+      : FloColors.accent;
+
   static ThemeData build({required Settings settings, required AdaptiveTheme adaptive, required Brightness platform}) {
     final b = brightness(settings, platform);
+    final dark = b == Brightness.dark;
     final mode = settings.themeMode;
-    final adaptiveSeed = Color.lerp(FloColors.indigo, adaptive.accent, settings.colorIntensity)!;
-    final seed = switch (mode) {
-      FloThemeMode.adaptive || FloThemeMode.glass => adaptiveSeed,
-      _ => FloColors.indigo,
-    };
-    var scheme = ColorScheme.fromSeed(seedColor: seed, brightness: b, dynamicSchemeVariant: DynamicSchemeVariant.vibrant);
-    if (mode == FloThemeMode.oled) {
-      scheme = scheme.copyWith(surface: Colors.black, surfaceContainerLowest: Colors.black, surfaceContainerLow: const Color(0xFF080808));
-    } else if (b == Brightness.dark) {
-      scheme = scheme.copyWith(surface: Color.lerp(FloColors.night, seed, 0.06));
-    }
+    final accent = FloTheme.accent(settings, adaptive);
+    // Gris neutres façon iOS : fonds, surfaces groupées, textes secondaires.
+    final surface = mode == FloThemeMode.oled ? Colors.black : (dark ? FloColors.night : Colors.white);
+    final on = dark ? const Color(0xFFF5F5F7) : const Color(0xFF1C1C1E);
+    final secondary = dark ? const Color(0xFF98989F) : const Color(0xFF6C6C70);
+    final c1 = dark ? const Color(0xFF161618) : const Color(0xFFF2F2F7);
+    final c2 = dark ? const Color(0xFF1C1C1E) : const Color(0xFFEBEBF0);
+    final c3 = dark ? const Color(0xFF2C2C2E) : const Color(0xFFE3E3E8);
+    final c4 = dark ? const Color(0xFF3A3A3C) : const Color(0xFFD8D8DE);
+    final scheme = ColorScheme.fromSeed(seedColor: accent, brightness: b, dynamicSchemeVariant: DynamicSchemeVariant.neutral).copyWith(
+      primary: accent,
+      onPrimary: Colors.white,
+      primaryContainer: accent.withValues(alpha: dark ? 0.22 : 0.14),
+      onPrimaryContainer: on,
+      secondary: secondary,
+      // Bouton tonal : gris, texte et icône en accent.
+      secondaryContainer: dark ? c3 : c2,
+      onSecondaryContainer: accent,
+      tertiary: accent,
+      surface: surface,
+      onSurface: on,
+      onSurfaceVariant: secondary,
+      surfaceContainerLowest: surface,
+      surfaceContainerLow: c1,
+      surfaceContainer: c2,
+      surfaceContainerHigh: c3,
+      surfaceContainerHighest: c4,
+      surfaceTint: Colors.transparent,
+      outline: on.withValues(alpha: 0.22),
+      outlineVariant: on.withValues(alpha: 0.10),
+      inverseSurface: on,
+      onInverseSurface: surface,
+    );
     final base = ThemeData(colorScheme: scheme, useMaterial3: true, brightness: b);
-    final text = base.textTheme.apply(fontFamily: Platform.isWindows ? 'Segoe UI Variable Display' : null);
-    // Liquid glass : surfaces translucides teintées, filets lumineux, pas d'ombres.
-    final glassFill = b == Brightness.dark ? Colors.white.withValues(alpha: 0.07) : Colors.white.withValues(alpha: 0.55);
-    final hairline = BorderSide(color: (b == Brightness.dark ? Colors.white : Colors.black).withValues(alpha: 0.08));
+    final text = base.textTheme.apply(
+      fontFamily: Platform.isWindows ? 'Segoe UI Variable Display' : null,
+      bodyColor: on,
+      displayColor: on,
+    );
+    // Verre discret : remplissage gris translucide et filet fin, pas d'ombre.
+    final fill = (dark ? Colors.white : Colors.black).withValues(alpha: dark ? 0.06 : 0.04);
+    final hairline = BorderSide(color: scheme.outlineVariant, width: 0.5);
+    RoundedRectangleBorder rounded(double r) => RoundedRectangleBorder(borderRadius: BorderRadius.circular(r));
     const transitions = PageTransitionsTheme(builders: {
       TargetPlatform.iOS: BackdropPageTransitionsBuilder(CupertinoPageTransitionsBuilder()),
       TargetPlatform.macOS: BackdropPageTransitionsBuilder(CupertinoPageTransitionsBuilder()),
@@ -116,68 +167,127 @@ class FloTheme {
       TargetPlatform.linux: BackdropPageTransitionsBuilder(FadeForwardsPageTransitionsBuilder()),
       TargetPlatform.android: BackdropPageTransitionsBuilder(FadeForwardsPageTransitionsBuilder()),
     });
+    final buttonText = WidgetStatePropertyAll(text.labelLarge?.copyWith(fontWeight: FontWeight.w600, fontSize: 15));
     return base.copyWith(
       scaffoldBackgroundColor: Colors.transparent,
-      canvasColor: scheme.surface,
+      canvasColor: surface,
+      splashFactory: InkSparkle.constantTurbulenceSeedSplashFactory,
       textTheme: text.copyWith(
-        displaySmall: text.displaySmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -1),
-        headlineMedium: text.headlineMedium?.copyWith(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: -1.2, height: 1.05),
-        headlineSmall: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.6),
-        titleLarge: text.titleLarge?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.4),
-        titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+        displaySmall: text.displaySmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.8),
+        // Grands titres de page (« Bibliothèque ») : gras, serrés, sans excès.
+        headlineMedium: text.headlineMedium?.copyWith(fontSize: 32, fontWeight: FontWeight.w700, letterSpacing: -0.7, height: 1.1),
+        headlineSmall: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.4),
+        titleLarge: text.titleLarge?.copyWith(fontSize: 21, fontWeight: FontWeight.w700, letterSpacing: -0.3),
+        titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w600, letterSpacing: -0.2),
+        titleSmall: text.titleSmall?.copyWith(fontWeight: FontWeight.w600, fontSize: 14.5, letterSpacing: -0.1),
+        bodySmall: text.bodySmall?.copyWith(color: secondary, fontSize: 12.5),
+        labelSmall: text.labelSmall?.copyWith(color: secondary),
       ),
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
         elevation: 0,
-        foregroundColor: scheme.onSurface,
+        centerTitle: false,
+        foregroundColor: on,
+        titleTextStyle: text.titleMedium?.copyWith(fontWeight: FontWeight.w600, fontSize: 17),
+        iconTheme: IconThemeData(color: accent),
+        actionsIconTheme: IconThemeData(color: on.withValues(alpha: 0.9)),
       ),
-      cardTheme: CardThemeData(
-        elevation: 0,
-        color: glassFill,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius), side: hairline),
-      ),
+      iconTheme: IconThemeData(color: on),
+      cardTheme: CardThemeData(elevation: 0, color: fill, margin: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(FloRadius.md), side: hairline)),
       chipTheme: ChipThemeData(
-        backgroundColor: glassFill,
+        backgroundColor: fill,
+        selectedColor: accent.withValues(alpha: dark ? 0.24 : 0.14),
         side: hairline,
-        shape: const StadiumBorder(),
-        labelStyle: TextStyle(color: scheme.onSurface, fontWeight: FontWeight.w500),
+        shape: rounded(8),
+        showCheckmark: false,
+        labelStyle: TextStyle(color: on, fontWeight: FontWeight.w500),
       ),
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: Colors.transparent,
-        indicatorColor: glassFill,
-        selectedIconTheme: IconThemeData(color: scheme.onSurface),
-        unselectedIconTheme: IconThemeData(color: scheme.onSurface.withValues(alpha: 0.5)),
+        indicatorColor: fill,
+        indicatorShape: rounded(8),
+        selectedIconTheme: IconThemeData(color: accent),
+        unselectedIconTheme: IconThemeData(color: on.withValues(alpha: 0.6)),
+        selectedLabelTextStyle: TextStyle(color: on, fontWeight: FontWeight.w600),
+        unselectedLabelTextStyle: TextStyle(color: on.withValues(alpha: 0.75)),
       ),
       tabBarTheme: TabBarThemeData(
         dividerColor: Colors.transparent,
         indicatorSize: TabBarIndicatorSize.label,
-        labelColor: scheme.onSurface,
-        unselectedLabelColor: scheme.onSurface.withValues(alpha: 0.5),
+        indicatorColor: accent,
+        labelColor: on,
+        unselectedLabelColor: secondary,
         labelStyle: const TextStyle(fontWeight: FontWeight.w600),
       ),
-      dividerTheme: DividerThemeData(color: hairline.color, thickness: 0.5, space: 1),
+      dividerTheme: DividerThemeData(color: scheme.outlineVariant, thickness: 0.5, space: 1),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: scheme.surface.withValues(alpha: 0.94),
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+        backgroundColor: (dark ? c2 : Colors.white).withValues(alpha: 0.97),
+        dragHandleColor: on.withValues(alpha: 0.25),
+        dragHandleSize: const Size(36, 5),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(FloRadius.lg))),
       ),
-      dialogTheme: DialogThemeData(backgroundColor: scheme.surface.withValues(alpha: 0.96), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28))),
-      popupMenuTheme: PopupMenuThemeData(color: scheme.surface.withValues(alpha: 0.96), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+      dialogTheme: DialogThemeData(backgroundColor: (dark ? c2 : Colors.white).withValues(alpha: 0.98), shape: rounded(FloRadius.lg)),
+      popupMenuTheme: PopupMenuThemeData(color: (dark ? c3 : Colors.white).withValues(alpha: 0.98), shape: rounded(FloRadius.md)),
+      snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, shape: rounded(FloRadius.md), backgroundColor: dark ? c3 : on, contentTextStyle: TextStyle(color: dark ? on : surface)),
       searchBarTheme: SearchBarThemeData(
-        backgroundColor: WidgetStatePropertyAll(glassFill),
+        backgroundColor: WidgetStatePropertyAll(dark ? c2 : c1),
         elevation: const WidgetStatePropertyAll(0),
-        side: WidgetStatePropertyAll(hairline),
+        shape: WidgetStatePropertyAll(rounded(FloRadius.md)),
+        side: const WidgetStatePropertyAll(BorderSide.none),
+        hintStyle: WidgetStatePropertyAll(TextStyle(color: secondary)),
       ),
-      filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(shape: const StadiumBorder())),
-      listTileTheme: const ListTileThemeData(contentPadding: EdgeInsets.symmetric(horizontal: 20)),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: dark ? c2 : c1,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(FloRadius.md), borderSide: BorderSide.none),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(FloRadius.md), borderSide: BorderSide.none),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(FloRadius.md), borderSide: BorderSide(color: accent, width: 1.2)),
+      ),
+      // Boutons : rectangles aux coins doux. Le bouton principal porte l'accent ;
+      // le bouton tonal est gris avec le texte en accent (Lecture / Aléatoire).
+      filledButtonTheme: FilledButtonThemeData(
+        style: ButtonStyle(
+          shape: WidgetStatePropertyAll(rounded(FloRadius.md)),
+          minimumSize: const WidgetStatePropertyAll(Size(64, 44)),
+          textStyle: buttonText,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: ButtonStyle(
+          shape: WidgetStatePropertyAll(rounded(FloRadius.md)),
+          minimumSize: const WidgetStatePropertyAll(Size(64, 44)),
+          textStyle: buttonText,
+          side: WidgetStatePropertyAll(hairline.copyWith(color: scheme.outline)),
+          foregroundColor: WidgetStatePropertyAll(on),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: ButtonStyle(shape: WidgetStatePropertyAll(rounded(8)), foregroundColor: WidgetStatePropertyAll(accent), textStyle: buttonText),
+      ),
+      iconButtonTheme: IconButtonThemeData(style: ButtonStyle(shape: WidgetStatePropertyAll(rounded(8)))),
+      segmentedButtonTheme: SegmentedButtonThemeData(style: ButtonStyle(shape: WidgetStatePropertyAll(rounded(8)))),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(backgroundColor: accent, foregroundColor: Colors.white, shape: rounded(FloRadius.lg)),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: accent, linearTrackColor: on.withValues(alpha: 0.12)),
+      switchTheme: SwitchThemeData(
+        trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? accent : c4),
+        thumbColor: const WidgetStatePropertyAll(Colors.white),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
+      listTileTheme: ListTileThemeData(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+        iconColor: on.withValues(alpha: 0.8),
+        subtitleTextStyle: text.bodySmall?.copyWith(color: secondary, fontSize: 13),
+      ),
       sliderTheme: SliderThemeData(
         trackHeight: 3,
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5, elevation: 0),
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6, elevation: 0),
         overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-        activeTrackColor: scheme.onSurface,
-        inactiveTrackColor: scheme.onSurface.withValues(alpha: 0.15),
-        thumbColor: scheme.onSurface,
+        activeTrackColor: on,
+        inactiveTrackColor: on.withValues(alpha: 0.15),
+        thumbColor: on,
+        valueIndicatorColor: dark ? c4 : on,
       ),
       pageTransitionsTheme: transitions,
       visualDensity: defaultTargetPlatform == TargetPlatform.windows ? VisualDensity.compact : VisualDensity.standard,

@@ -11,6 +11,7 @@ import '../widgets/common.dart';
 import '../widgets/backdrop.dart';
 import '../widgets/player_widgets.dart';
 import '../widgets/track_tile.dart';
+import '../theme.dart';
 
 enum _Panel { none, queue, lyrics }
 
@@ -140,7 +141,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 
   Widget _compactPanel(BuildContext context, Track track) => Column(children: [
         ListTile(
-          leading: Artwork(artwork: track.artwork, size: 48, radius: 8, seed: track.title),
+          leading: Artwork(artwork: track.artwork, size: 48, radius: FloRadius.xs, seed: track.title),
           title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
           subtitle: Text(track.displayArtist, maxLines: 1),
           trailing: const FavoriteButton(),
@@ -293,7 +294,7 @@ class QueueView extends StatelessWidget {
       ),
       if (current != null)
         ListTile(
-          leading: Artwork(artwork: current.artwork, size: 44, radius: 8, seed: current.title),
+          leading: Artwork(artwork: current.artwork, size: 44, radius: FloRadius.xs, seed: current.title),
           title: Text(current.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700)),
           subtitle: Text(context.tr('En cours · ${current.displayArtist}', 'Now playing · ${current.displayArtist}'), maxLines: 1),
         ),
@@ -324,7 +325,7 @@ class QueueView extends StatelessWidget {
                     background: Container(color: Theme.of(context).colorScheme.errorContainer, alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: 20), child: const Icon(Icons.delete_outline_rounded)),
                     onDismissed: (_) => p.removeFromQueue(pos),
                     child: ListTile(
-                      leading: Artwork(artwork: t?.artwork, size: 44, radius: 8, seed: t?.title ?? ''),
+                      leading: Artwork(artwork: t?.artwork, size: 44, radius: FloRadius.xs, seed: t?.title ?? ''),
                       title: Text(t?.title ?? '—', maxLines: 1, overflow: TextOverflow.ellipsis),
                       subtitle: Text(t?.displayArtist ?? '', maxLines: 1),
                       onTap: () => p.jumpTo(pos),

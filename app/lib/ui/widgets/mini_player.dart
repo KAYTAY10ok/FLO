@@ -7,6 +7,7 @@ import '../../platform/window_service.dart';
 import '../../player/player_controller.dart';
 import '../i18n.dart';
 import '../screens/now_playing.dart';
+import '../theme.dart';
 import 'common.dart';
 import 'backdrop.dart';
 import 'player_widgets.dart';
@@ -33,7 +34,7 @@ class MiniPlayer extends StatelessWidget {
     final player = context.read<PlayerController>();
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
       child: GestureDetector(
         onTap: () => openNowPlaying(context),
         onVerticalDragEnd: (d) {
@@ -45,12 +46,12 @@ class MiniPlayer extends StatelessWidget {
           if (v > 400) player.previous();
         },
         child: Glass(
-          radius: 22,
+          radius: FloRadius.lg,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 4, 6),
+              padding: const EdgeInsets.fromLTRB(8, 7, 4, 5),
               child: Row(children: [
-                Hero(tag: 'art', child: Artwork(artwork: track.artwork, size: 44, radius: 8, seed: track.album + track.title)),
+                Hero(tag: 'art', child: Artwork(artwork: track.artwork, size: 42, radius: FloRadius.xs + 1, seed: track.album + track.title)),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -99,63 +100,69 @@ class DesktopPlayerBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final track = context.select<PlayerController, Track?>((p) => p.current);
     final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-      child: Glass(
-      radius: 24,
-      child: SizedBox(
-        height: 84,
-        child: Row(children: [
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 3,
-            child: track == null
-                ? Text(context.tr('Choisis un titre pour commencer', 'Pick a track to start'), style: TextStyle(color: scheme.onSurfaceVariant))
-                : InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => openNowPlaying(context),
-                    child: Row(children: [
-                      Artwork(artwork: track.artwork, size: 60, radius: 10, seed: track.album + track.title),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-                          Text(track.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: scheme.onSurfaceVariant)),
-                        ]),
-                      ),
-                      const FavoriteButton(),
-                    ]),
+    return Glass(
+      radius: 0,
+      border: false,
+      child: DecoratedBox(
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: scheme.outlineVariant, width: 0.5))),
+        child: SizedBox(
+          height: 76,
+          child: Row(children: [
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 3,
+              child: track == null
+                  ? Text(context.tr('Choisis un titre pour commencer', 'Pick a track to start'), maxLines: 2, style: TextStyle(color: scheme.onSurfaceVariant))
+                  : InkWell(
+                      borderRadius: BorderRadius.circular(FloRadius.sm),
+                      onTap: () => openNowPlaying(context),
+                      child: Row(children: [
+                        Artwork(artwork: track.artwork, size: 52, radius: FloRadius.xs + 1, seed: track.album + track.title),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                            Text(track.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
+                          ]),
+                        ),
+                        const FavoriteButton(),
+                      ]),
+                    ),
+            ),
+            const Expanded(
+              flex: 4,
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                FittedBox(child: TransportControls(size: 40)),
+                SeekBar(compact: true),
+              ]),
+            ),
+            // Boutons de droite : affichés selon la place (fenêtre étroite = l'essentiel).
+            Expanded(
+              flex: 3,
+              child: LayoutBuilder(builder: (context, box) {
+                final w = box.maxWidth;
+                return Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                  if (w >= 200) const RemixButton(),
+                  if (w >= 330) const SleepButton(),
+                  if (w >= 250)
+                    IconButton(
+                      tooltip: context.tr('Mini-lecteur (Ctrl+Maj+M)', 'Mini player (Ctrl+Shift+M)'),
+                      icon: const Icon(Icons.picture_in_picture_alt_rounded),
+                      onPressed: () => WindowService.instance.toggleMini(opacity: context.read<Settings>().miniPlayerOpacity),
+                    ),
+                  IconButton(
+                    tooltip: context.tr('File d\'attente', 'Queue'),
+                    icon: const Icon(Icons.queue_music_rounded),
+                    onPressed: () => showQueuePanel(context),
                   ),
-          ),
-          const Expanded(
-            flex: 4,
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              TransportControls(size: 44),
-              SeekBar(compact: true),
-            ]),
-          ),
-          Expanded(
-            flex: 3,
-            child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              const RemixButton(),
-              const SleepButton(),
-              IconButton(
-                tooltip: context.tr('Mini-lecteur (Ctrl+Maj+M)', 'Mini player (Ctrl+Shift+M)'),
-                icon: const Icon(Icons.picture_in_picture_alt_rounded),
-                onPressed: () => WindowService.instance.toggleMini(opacity: context.read<Settings>().miniPlayerOpacity),
-              ),
-              IconButton(
-                tooltip: context.tr('File d\'attente', 'Queue'),
-                icon: const Icon(Icons.queue_music_rounded),
-                onPressed: () => showQueuePanel(context),
-              ),
-              const Flexible(child: VolumeSlider(width: 110)),
-              const SizedBox(width: 8),
-            ]),
-          ),
-        ]),
+                  if (w >= 150) Flexible(child: VolumeSlider(width: w >= 380 ? 110 : 80)),
+                  const SizedBox(width: 8),
+                ]);
+              }),
+            ),
+          ]),
+        ),
       ),
-    ),
     );
   }
 }
@@ -168,12 +175,12 @@ void showQueuePanel(BuildContext context) => showGeneralDialog<void>(
       pageBuilder: (context, _, _) => Align(
         alignment: Alignment.centerRight,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(0, 16, 16, 108),
+          padding: const EdgeInsets.fromLTRB(0, 16, 16, 92),
           child: SizedBox(
             width: 400,
             child: Material(
               color: Colors.transparent,
-              child: Glass(radius: 24, child: const QueueView()),
+              child: Glass(radius: FloRadius.lg, child: const QueueView()),
             ),
           ),
         ),
@@ -197,7 +204,7 @@ class MiniWindow extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(10),
             child: Row(children: [
-              Artwork(artwork: track?.artwork, size: 88, radius: 12, seed: track?.title ?? 'FLŌ'),
+              Artwork(artwork: track?.artwork, size: 88, radius: FloRadius.sm, seed: track?.title ?? 'FLŌ'),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [

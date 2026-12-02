@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -14,6 +15,7 @@ import '../widgets/common.dart';
 import '../widgets/sources_panel.dart';
 import 'accounts_screen.dart';
 import 'smart_import_screen.dart';
+import '../theme.dart';
 
 /// Onglet « Ajouter » : tes favoris des comptes connectés, avec nom et image,
 /// prêts à ajouter ; puis les autres sources (fichiers, Musique, dossiers…).
@@ -85,14 +87,11 @@ class AddScreen extends StatelessWidget {
             ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            sliver: SliverGrid(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: width >= 1100 ? 5 : (width >= 840 ? 4 : 2),
-                mainAxisSpacing: 14,
-                crossAxisSpacing: 12,
-                childAspectRatio: 0.72,
+            sliver: SliverLayoutBuilder(
+              builder: (context, c) => SliverGrid(
+                gridDelegate: coverGridDelegate(context, c.crossAxisExtent, maxTile: 190, spacing: 12, runSpacing: 16, lines: 3),
+                delegate: SliverChildBuilderDelegate(childCount: items.length, (context, i) => _FavoriteCard(find: items[i])),
               ),
-              delegate: SliverChildBuilderDelegate(childCount: items.length, (context, i) => _FavoriteCard(find: items[i])),
             ),
           ),
         ] else if (accounts.isNotEmpty && tiktoks.isEmpty)
@@ -160,6 +159,11 @@ class AddScreen extends StatelessWidget {
                 icon: const Icon(Icons.shuffle_rounded),
                 label: Text(context.tr('Aléatoire', 'Shuffle')),
               ),
+              OutlinedButton.icon(
+                onPressed: () => addTikTokSoundByLink(context, a),
+                icon: const Icon(Icons.link_rounded),
+                label: Text(context.tr('Lien', 'Link')),
+              ),
               if (service.cloudQueued > 0)
                 FilledButton.tonalIcon(
                   onPressed: service.cancelSoundDownloads,
@@ -187,14 +191,11 @@ class AddScreen extends StatelessWidget {
         ),
       SliverPadding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-        sliver: SliverGrid(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: width >= 1100 ? 6 : (width >= 840 ? 5 : (width >= 560 ? 4 : 3)),
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 10,
-            childAspectRatio: 0.74,
+        sliver: SliverLayoutBuilder(
+          builder: (context, c) => SliverGrid(
+            gridDelegate: coverGridDelegate(context, c.crossAxisExtent, maxTile: 160, minColumns: 3, spacing: 10, runSpacing: 14),
+            delegate: SliverChildBuilderDelegate(childCount: sounds.length, (context, i) => _SoundCard(sounds: sounds, index: i, account: a)),
           ),
-          delegate: SliverChildBuilderDelegate(childCount: sounds.length, (context, i) => _SoundCard(sounds: sounds, index: i, account: a)),
         ),
       ),
     ];
@@ -232,19 +233,19 @@ class _FavoriteCard extends StatelessWidget {
     final subtitle = [if (find.author != null) find.author!, platformName(platform)].join(' · ');
     final error = find.downloadError;
     return InkWell(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(FloRadius.sm),
       onTap: () => _menu(context),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(
           child: Stack(fit: StackFit.expand, children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(FloRadius.sm),
               child: find.thumbnail == null
-                  ? Artwork(artwork: null, radius: 14, seed: find.url, icon: platformIcon(platform), fill: true)
+                  ? Artwork(artwork: null, radius: FloRadius.sm, seed: find.url, icon: platformIcon(platform), fill: true)
                   : Image.network(
                       find.thumbnail!,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Artwork(artwork: null, radius: 14, seed: find.url, icon: platformIcon(platform), fill: true),
+                      errorBuilder: (_, _, _) => Artwork(artwork: null, radius: FloRadius.sm, seed: find.url, icon: platformIcon(platform), fill: true),
                     ),
             ),
             Positioned(
@@ -327,17 +328,17 @@ class _SoundCard extends StatelessWidget {
     final playing = context.select<PlayerController, bool>((p) => p.current?.id == s.id);
     final cloud = library.isCloud(s);
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(FloRadius.sm),
       onTap: () => context.read<PlayerController>().playTracks(sounds, start: index),
       onLongPress: () => _menu(context),
       onSecondaryTap: () => _menu(context),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(
           child: Stack(fit: StackFit.expand, children: [
-            Artwork(artwork: s.artwork, radius: 12, seed: s.title, icon: Icons.music_note_rounded, fill: true),
+            Artwork(artwork: s.artwork, radius: FloRadius.sm, seed: s.title, icon: Icons.music_note_rounded, fill: true),
             if (playing)
               DecoratedBox(
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: Colors.black45),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(FloRadius.sm), color: Colors.black45),
                 child: const Center(child: Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 32)),
               ),
             Positioned(
@@ -401,6 +402,43 @@ class _SoundCard extends StatelessWidget {
     }
   }
 }
+
+/// Ajoute un son TikTok à partir d'un lien (son ou vidéo), collé ou déjà copié.
+Future<void> addTikTokSoundByLink(BuildContext context, Account a) async {
+  final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
+  if (!context.mounted) return;
+  final field = TextEditingController(text: clip.contains('tiktok.com') ? clip : '');
+  final url = await showDialog<String>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(context.tr('Ajouter un son TikTok', 'Add a TikTok sound')),
+      content: TextField(
+        controller: field,
+        autofocus: true,
+        decoration: InputDecoration(hintText: 'https://www.tiktok.com/music/…', labelText: context.tr('Lien du son ou de la vidéo', 'Sound or video link')),
+        onSubmitted: (v) => Navigator.pop(d, v.trim()),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d), child: Text(context.tr('Annuler', 'Cancel'))),
+        FilledButton(onPressed: () => Navigator.pop(d, field.text.trim()), child: Text(context.tr('Ajouter', 'Add'))),
+      ],
+    ),
+  );
+  if (url == null || url.isEmpty || !context.mounted) return;
+  final service = context.read<AccountsService>();
+  showSnack(context, context.tr('Recherche du son…', 'Looking up the sound…'));
+  try {
+    final t = await service.addTikTokLink(a, resolveTikTokShare(url));
+    if (context.mounted) {
+      showSnack(context, t == null ? context.tr('Aucun son trouvé à ce lien', 'No sound found at this link') : context.tr('« ${t.title} » ajouté', '“${t.title}” added'));
+    }
+  } catch (e) {
+    if (context.mounted) showSnack(context, context.tr('TikTok : $e', 'TikTok: $e'));
+  }
+}
+
+/// Garde seulement le lien dans un texte partagé (« Regarde ce son … https://… »).
+String resolveTikTokShare(String text) => RegExp(r'https?://\S+').firstMatch(text)?.group(0) ?? text;
 
 /// Choix du nombre de sons à garder hors ligne : un curseur à glisser
 /// (repères 50, 100, 200, 300, tous), avec l'espace nécessaire et disponible.
@@ -480,8 +518,9 @@ class _OfflineCountPickerState extends State<OfflineCountPicker> {
     final size = widget.sizeOf(_count);
     final fits = widget.room == null || size <= widget.room!;
     final marks = [for (final m in _marks) if (m < total) m, total];
+    // Défilable : petit écran ou téléphone en paysage.
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(context.tr('Écouter hors ligne', 'Listen offline'), style: t.textTheme.titleLarge),

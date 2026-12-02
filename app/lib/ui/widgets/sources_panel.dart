@@ -86,7 +86,11 @@ class SourcesPanel extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           itemCount: sources.length,
           separatorBuilder: (_, _) => const SizedBox(width: 10),
-          itemBuilder: (context, i) => SizedBox(width: 230, child: _SourceCard(source: sources[i], compact: true)),
+          // Largeur des cartes : lisible sur iPhone, sans trop s'étaler sur ordinateur.
+          itemBuilder: (context, i) => SizedBox(
+            width: (MediaQuery.sizeOf(context).width * 0.74).clamp(240.0, 300.0),
+            child: _SourceCard(source: sources[i], compact: true),
+          ),
         ),
       );
     }
@@ -118,16 +122,16 @@ class _SourceCard extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(children: [
-            Icon(source.icon, size: 28),
+            Icon(source.icon, size: 26, color: t.colorScheme.primary),
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(source.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+                Text(source.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
                 const SizedBox(height: 2),
                 Text(source.subtitle, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
               ]),
             ),
-            const Icon(Icons.chevron_right_rounded),
+            Icon(Icons.chevron_right_rounded, color: t.colorScheme.onSurfaceVariant),
           ]),
         ),
       ),

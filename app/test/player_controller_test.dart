@@ -44,6 +44,7 @@ class FakeDeck implements Deck {
   }
 
   void complete() => _done.add(true);
+  void fail(String e) => _err.add(e);
 
   @override
   Future<void> open(String p, {bool play = false}) async {
@@ -143,6 +144,38 @@ void main() {
     expect(second.playing, isTrue);
     expect(second.opens, 1, reason: 'pas de réouverture : bascule instantanée');
     expect(first.playing, isFalse);
+  });
+
+  test('son en ligne : lien manquant puis expiré, relu sur sa page et lecture reprise', () async {
+    final db = library.db;
+    final id = db.insertTrack(path: '${Library.cloudPrefix}tiktok:42', title: 'Son TikTok', durationMs: 30000);
+    db.upsertCloud(id, platform: 'tiktok', remoteId: '42', pageUrl: 'https://www.tiktok.com/music/son-42');
+    library.reload();
+    var refreshes = 0;
+    player.refreshSource = (t) async {
+      refreshes++;
+      db.upsertCloud(t.id, platform: 'tiktok', remoteId: '42', url: 'https://sf/son-42-v$refreshes.mp3');
+      library.reload();
+      return true;
+    };
+    await player.playTracks([library.byId(id)!]);
+    final deck = FakeDeck.all[0];
+    expect(deck.path, 'https://sf/son-42-v1.mp3', reason: 'lien manquant : relu avant la lecture');
+    expect(player.playing, isTrue);
+
+    deck.emit(const Duration(seconds: 12));
+    deck.fail('HTTP 403');
+    await pumpEventQueue(times: 20);
+    expect(refreshes, 2);
+    expect(deck.path, 'https://sf/son-42-v2.mp3', reason: 'lien expiré : relu puis reprise');
+    expect(deck.position, const Duration(seconds: 12));
+    expect(player.lastError, isNull);
+
+    // Une seule nouvelle tentative par son : ensuite l'erreur est affichée.
+    deck.fail('HTTP 403');
+    await pumpEventQueue(times: 20);
+    expect(refreshes, 2);
+    expect(player.lastError, 'HTTP 403');
   });
 
   test('AutoRemix Smooth : fondu enchaîné à puissance constante', () async {

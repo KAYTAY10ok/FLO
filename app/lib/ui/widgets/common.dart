@@ -10,7 +10,7 @@ import '../theme.dart';
 
 /// Pochette avec repli dégradé + initiale quand le fichier n'en a pas.
 class Artwork extends StatelessWidget {
-  const Artwork({super.key, required this.artwork, this.size, this.radius = 12, this.seed = '', this.icon = Icons.music_note_rounded, this.fill = false});
+  const Artwork({super.key, required this.artwork, this.size, this.radius = FloRadius.sm, this.seed = '', this.icon = Icons.music_note_rounded, this.fill = false});
 
   final String? artwork;
   final double? size;
@@ -65,37 +65,35 @@ class Artwork extends StatelessWidget {
   }
 }
 
-/// Surface « liquid glass » : flou, teinte claire translucide, filet lumineux.
+/// Surface « liquid glass » discrète : matière floutée et translucide,
+/// filet fin, coins doux (barres flottantes, mini-lecteur, panneaux).
 class Glass extends StatelessWidget {
-  const Glass({super.key, required this.child, this.radius = FloTheme.radius, this.padding, this.opacity = 1, this.color});
+  const Glass({super.key, required this.child, this.radius = FloTheme.radius, this.padding, this.opacity = 1, this.color, this.border = true});
 
   final Widget child;
   final double radius;
   final EdgeInsetsGeometry? padding;
 
-  /// Intensité de la teinte (0..1).
+  /// Intensité de la matière (0..1).
   final double opacity;
   final Color? color;
+
+  /// Filet fin autour de la surface.
+  final bool border;
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Settings>();
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final blur = 30 * s.blurIntensity;
-    final tint = color ?? (dark ? Colors.white : Colors.white);
+    final blur = 28 * s.blurIntensity;
     final solid = blur <= 0;
-    final a = dark ? (solid ? 0.12 : 0.10) : (solid ? 0.9 : 0.6);
+    final base = color ?? (dark ? const Color(0xFF1E1E20) : const Color(0xFFF9F9FB));
     final box = Container(
       padding: padding,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
-        color: solid && dark ? Theme.of(context).colorScheme.surfaceContainerHigh : null,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [tint.withValues(alpha: a * opacity * 1.4), tint.withValues(alpha: a * opacity * 0.6)],
-        ),
-        border: Border.all(color: Colors.white.withValues(alpha: dark ? 0.14 : 0.5), width: 0.8),
+        borderRadius: radius == 0 ? null : BorderRadius.circular(radius),
+        color: base.withValues(alpha: (solid ? 1.0 : (dark ? 0.78 : 0.8)) * opacity),
+        border: border ? Border.all(color: (dark ? Colors.white : Colors.black).withValues(alpha: dark ? 0.10 : 0.08), width: 0.5) : null,
       ),
       // Les ListTile et effets d'encre se peignent sur ce Material transparent.
       child: Material(type: MaterialType.transparency, child: child),
@@ -139,18 +137,15 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    // Défilable : reste lisible dans une petite hauteur (paysage, fenêtre basse).
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(color: t.colorScheme.primaryContainer, shape: BoxShape.circle),
-              child: Icon(icon, size: 40, color: t.colorScheme.onPrimaryContainer),
-            ),
-            const SizedBox(height: 20),
+            Icon(icon, size: 56, color: t.colorScheme.onSurfaceVariant.withValues(alpha: 0.7)),
+            const SizedBox(height: 16),
             Text(title, style: t.textTheme.titleLarge, textAlign: TextAlign.center),
             if (message != null) ...[
               const SizedBox(height: 8),
@@ -184,6 +179,31 @@ class FloLogo extends StatelessWidget {
 }
 
 bool isDesktopLayout(BuildContext context) => MediaQuery.sizeOf(context).width >= 840;
+
+/// Grille de pochettes : colonnes selon la largeur [width] disponible, et
+/// hauteur des cases = pochette carrée + [lines] lignes de texte à la taille
+/// de texte choisie (aucun débordement, quel que soit l'écran).
+SliverGridDelegate coverGridDelegate(
+  BuildContext context,
+  double width, {
+  double maxTile = 200,
+  int minColumns = 2,
+  double spacing = 14,
+  double runSpacing = 18,
+  int lines = 2,
+}) {
+  final w = width <= 0 ? maxTile : width;
+  final count = ((w + spacing) / (maxTile + spacing)).ceil();
+  final cols = count < minColumns ? minColumns : count;
+  final tile = (w - spacing * (cols - 1)) / cols;
+  final scale = MediaQuery.textScalerOf(context).scale(1);
+  return SliverGridDelegateWithFixedCrossAxisCount(
+    crossAxisCount: cols,
+    crossAxisSpacing: spacing,
+    mainAxisSpacing: runSpacing,
+    mainAxisExtent: tile + 8 + 21.0 * lines * scale + 2,
+  );
+}
 
 Future<String?> promptText(BuildContext context, {required String title, String initial = '', String? hint, required String ok}) {
   final controller = TextEditingController(text: initial);
