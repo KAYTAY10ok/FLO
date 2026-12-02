@@ -5,9 +5,9 @@ import 'package:provider/provider.dart';
 
 import '../../core/settings.dart';
 import '../i18n.dart';
-import '../import_actions.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/sources_panel.dart';
 import 'settings_screen.dart';
 
 /// Premier lancement (E0) : bienvenue, thème, musique. Tout peut être passé.
@@ -78,15 +78,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     icon: Icons.library_music_rounded,
                     title: context.tr('Ajoute ta musique', 'Add your music'),
                     body: Platform.isIOS
-                        ? context.tr('Importe des fichiers MP3, AAC, FLAC, WAV, Ogg… ou dépose-les dans le dossier FLŌ de l\'app Fichiers. Tes fichiers restent sur cet iPhone, aucun compte n\'est nécessaire.',
-                            'Import MP3, AAC, FLAC, WAV, Ogg… files, or drop them into the FLŌ folder in the Files app. Your files stay on this iPhone, no account needed.')
-                        : context.tr('Importe des fichiers ou choisis un dossier : FLŌ le surveillera. Tu peux aussi glisser-déposer. Aucun compte n\'est nécessaire.',
-                            'Import files or choose a folder: FLŌ will watch it. You can also drag and drop. No account needed.'),
-                    child: Wrap(spacing: 12, runSpacing: 12, alignment: WrapAlignment.center, children: [
-                      FilledButton.icon(onPressed: () => importFiles(context), icon: const Icon(Icons.audio_file_rounded), label: Text(context.tr('Importer des fichiers', 'Import files'))),
-                      if (!Platform.isIOS)
-                        FilledButton.tonalIcon(onPressed: () => importFolder(context), icon: const Icon(Icons.folder_open_rounded), label: Text(context.tr('Choisir un dossier', 'Choose a folder'))),
-                    ]),
+                        ? context.tr('Apple Music et la musique déjà sur ton iPhone, tes favoris TikTok et Instagram, ou tes fichiers. Rien n\'est retéléchargé, aucun compte FLŌ n\'est nécessaire.',
+                            'Apple Music and music already on your iPhone, your TikTok and Instagram favorites, or your files. Nothing is re-downloaded, no FLŌ account needed.')
+                        : context.tr('Ton dossier Musique, tes favoris TikTok et Instagram, ou tes fichiers (tu peux aussi glisser-déposer). Aucun compte FLŌ n\'est nécessaire.',
+                            'Your Music folder, your TikTok and Instagram favorites, or your files (drag and drop works too). No FLŌ account needed.'),
+                    child: const SourcesPanel(),
                   ),
                 ],
               ),
