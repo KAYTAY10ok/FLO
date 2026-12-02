@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../analysis/analysis_service.dart';
 import '../../core/library.dart';
 import '../../core/settings.dart';
 import '../../player/crossfade.dart';
@@ -152,22 +153,59 @@ class VolumeSlider extends StatelessWidget {
   }
 }
 
-/// Bouton AutoRemix : bascule Original ↔ Smooth, appui long = réglages.
+String remixModeName(RemixMode m) => switch (m) {
+      RemixMode.original => 'Original',
+      RemixMode.smooth => 'Smooth',
+      RemixMode.dj => 'DJ',
+      RemixMode.cinematic => 'Cinematic',
+      RemixMode.smart => 'Smart',
+    };
+
+String remixModeDescription(BuildContext context, RemixMode m) => switch (m) {
+      RemixMode.original => context.tr('Aucun fondu : lecture classique, sans blanc.', 'No crossfade: classic gapless playback.'),
+      RemixMode.smooth => context.tr('Fondu progressif et doux, de la durée choisie.', 'Gentle crossfade of the chosen length.'),
+      RemixMode.dj => context.tr('Tempos calés (±8 %) et fondu de 16 temps sur la grille, comme un DJ. 8 temps si les tonalités frottent.',
+          'Beat-matched tempos (±8%) and a 16-beat crossfade on the grid, like a DJ. 8 beats if keys clash.'),
+      RemixMode.cinematic => context.tr('Long fondu (12 à 25 s) sur l\'outro de la piste, pour les ambiances calmes.',
+          'Long crossfade (12–25 s) over the track\'s outro, for calm moods.'),
+      RemixMode.smart => context.tr('Choisit à chaque enchaînement : DJ si ça s\'y prête, Cinematic pour le calme, sinon Smooth.',
+          'Picks per transition: DJ when it fits, Cinematic for calm, otherwise Smooth.'),
+    };
+
+/// Sélecteur des 5 modes AutoRemix, avec description du mode choisi.
+class RemixModePicker extends StatelessWidget {
+  const RemixModePicker({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Settings>();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final m in RemixMode.values)
+          ChoiceChip(label: Text(remixModeName(m)), selected: s.remixMode == m, onSelected: (_) => s.remixMode = m),
+      ]),
+      const SizedBox(height: 8),
+      Text(remixModeDescription(context, s.remixMode), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+    ]);
+  }
+}
+
+/// Bouton AutoRemix : active/désactive (mode Smart par défaut), appui long = réglages.
 class RemixButton extends StatelessWidget {
   const RemixButton({super.key});
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Settings>();
     final fading = context.select<PlayerController, bool>((p) => p.isCrossfading);
-    final on = s.remixMode == RemixMode.smooth && s.crossfadeSeconds > 0;
+    final on = s.remixMode != RemixMode.original;
     final scheme = Theme.of(context).colorScheme;
     return IconButton(
       tooltip: on
-          ? context.tr('AutoRemix Smooth (${s.crossfadeSeconds} s) — appui long pour régler', 'AutoRemix Smooth (${s.crossfadeSeconds}s) — long press to adjust')
+          ? context.tr('AutoRemix ${remixModeName(s.remixMode)} — appui long pour régler', 'AutoRemix ${remixModeName(s.remixMode)} — long press to adjust')
           : context.tr('AutoRemix désactivé', 'AutoRemix off'),
       isSelected: on,
       icon: Icon(fading ? Icons.blur_on_rounded : Icons.auto_awesome_rounded, color: on ? scheme.primary : null),
-      onPressed: () => s.remixMode = on ? RemixMode.original : RemixMode.smooth,
+      onPressed: () => s.remixMode = on ? RemixMode.original : RemixMode.smart,
       onLongPress: () => showRemixSheet(context),
     );
   }
@@ -184,34 +222,37 @@ Future<void> showRemixSheet(BuildContext context) => showModalBottomSheet<void>(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('AutoRemix', style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 12),
-              SegmentedButton<RemixMode>(
-                segments: [
-                  ButtonSegment(value: RemixMode.original, label: const Text('Original'), icon: const Icon(Icons.stop_circle_outlined)),
-                  ButtonSegment(value: RemixMode.smooth, label: const Text('Smooth'), icon: const Icon(Icons.auto_awesome_rounded)),
-                ],
-                selected: {s.remixMode},
-                onSelectionChanged: (v) => s.remixMode = v.first,
-              ),
+              const RemixModePicker(),
               const SizedBox(height: 16),
-              Text(context.tr('Durée du fondu : ${s.crossfadeSeconds} s', 'Crossfade: ${s.crossfadeSeconds}s')),
+              Text(context.tr('Durée du fondu Smooth : ${s.crossfadeSeconds} s', 'Smooth crossfade: ${s.crossfadeSeconds}s')),
               Slider(
                 value: s.crossfadeSeconds.toDouble(),
                 max: 20,
                 divisions: 20,
                 label: '${s.crossfadeSeconds} s',
-                onChanged: s.remixMode == RemixMode.smooth ? (v) => s.crossfadeSeconds = v.round() : null,
-              ),
-              Text(
-                context.tr(
-                    'Fondu à puissance constante, sans saturation. Les modes DJ, Cinematic et Smart arriveront avec l\'analyse BPM.',
-                    'Constant-power crossfade without clipping. DJ, Cinematic and Smart modes will come with BPM analysis.'),
-                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                onChanged: s.remixMode == RemixMode.original ? null : (v) => s.crossfadeSeconds = v.round(),
               ),
             ]),
           ),
         ),
       ),
     );
+
+/// Tempo et tonalité du titre en cours (si analysé), en petit.
+class AnalysisBadge extends StatelessWidget {
+  const AnalysisBadge({super.key, required this.trackId});
+  final int trackId;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = context.watch<AnalysisService>().of(trackId);
+    if (a == null) return const SizedBox.shrink();
+    return Text(
+      '${a.bpm.round()} BPM · ${a.camelot}',
+      style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6), letterSpacing: 0.5),
+    );
+  }
+}
 
 /// Minuterie de sommeil.
 class SleepButton extends StatelessWidget {

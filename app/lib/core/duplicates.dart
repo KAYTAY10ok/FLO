@@ -4,7 +4,7 @@ import 'models.dart';
 ///
 /// Les variantes artistiques (remix, live, slowed…) ne sont jamais
 /// regroupées avec l'original : leur étiquette fait partie de la clé.
-enum VariantKind { original, remix, live, acoustic, instrumental, slowed, spedUp, extract, edit, remaster }
+enum VariantKind { original, remix, live, acoustic, instrumental, slowed, ultraSlowed, spedUp, bassBoosted, eightD, extract, edit, remaster }
 
 class DuplicateGroup {
   DuplicateGroup(this.key, this.tracks, this.preferred, this.confidence);
@@ -20,14 +20,19 @@ class Duplicates {
   const Duplicates._();
 
   static final _variantPatterns = <VariantKind, RegExp>{
+    // Versions communautaires (TikTok…) : toujours gardées à part de l'original.
+    // L'ordre compte : « ultra slowed » avant « slowed ».
+    VariantKind.ultraSlowed: RegExp(r'\b(ultra|super|extra)[\s-]*slowed\b'),
     VariantKind.slowed: RegExp(r'\b(slowed|reverb)\b'),
-    VariantKind.spedUp: RegExp(r'\b(sped\s*up|speed\s*up|nightcore)\b'),
+    VariantKind.spedUp: RegExp(r'\b(sped[\s-]*up|speed[\s-]*up|nightcore|fast(er)? version)\b'),
+    VariantKind.bassBoosted: RegExp(r'\b(bass[\s-]*boost(ed)?|boosted)\b'),
+    VariantKind.eightD: RegExp(r'\b8\s*d(\s*audio)?\b'),
     VariantKind.remix: RegExp(r'\b(remix|rmx|bootleg|flip|mashup)\b'),
     VariantKind.live: RegExp(r'\b(live|en direct|concert)\b'),
     VariantKind.acoustic: RegExp(r'\b(acoustic|acoustique|unplugged)\b'),
     VariantKind.instrumental: RegExp(r'\b(instrumental|karaoke)\b'),
     VariantKind.extract: RegExp(r'\b(extrait|snippet|preview|teaser)\b'),
-    VariantKind.edit: RegExp(r'\b(radio edit|edit|version courte|short)\b'),
+    VariantKind.edit: RegExp(r'\b(radio edit|edit|version courte|short|tiktok version)\b'),
   };
 
   // Mentions qui ne changent pas l'enregistrement perçu.

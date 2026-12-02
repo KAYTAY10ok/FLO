@@ -152,9 +152,21 @@ class Library extends ChangeNotifier {
   /// Ajoute les [limit] entrées les plus récentes (null = toutes).
   int addFinds(List<FindEntry> entries, {int? limit}) {
     final picked = limit == null ? entries : entries.take(limit).toList();
-    final n = db.addFinds(picked);
+    // Liens normalisés (un son TikTok = une entrée) ; titre lu dans les liens de sons.
+    final n = db.addFinds([
+      for (final e in picked)
+        FindEntry(url: canonicalUrl(e.url), kind: e.kind, date: e.date, title: e.title ?? tiktokSoundTitle(e.url)),
+    ]);
+    // Déjà dans la bibliothèque : aussitôt « trouvé », rien à retélécharger.
+    autoLinkFinds();
     notifyListeners();
     return n;
+  }
+
+  /// Marque un lien comme disponible ailleurs (ex. Apple Music sur l'iPhone).
+  void setFindExternal(Find f, String? external) {
+    db.setFindExternal(f.id, external);
+    notifyListeners();
   }
 
   void linkFind(Find f, Track? track) {
@@ -173,7 +185,7 @@ class Library extends ChangeNotifier {
   int autoLinkFinds() {
     var n = 0;
     for (final f in db.finds()) {
-      if (f.found) continue;
+      if (f.found || f.external != null) continue;
       final t = matchFindToTrack(f.title, _visible);
       if (t != null) {
         db.linkFind(f.id, t.id);

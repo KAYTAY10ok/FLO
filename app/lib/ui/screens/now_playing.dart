@@ -105,6 +105,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
               ),
               const SizedBox(height: 6),
               Text(track.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium?.copyWith(color: t.colorScheme.onSurface.withValues(alpha: 0.7))),
+              AnalysisBadge(trackId: track.id),
             ]),
           ),
           const FavoriteButton(),

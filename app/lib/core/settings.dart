@@ -78,6 +78,10 @@ class Settings extends ChangeNotifier {
   }
 
   set customEq(List<double> v) => _set('customEq', v.map((g) => g.clamp(-12, 12).toStringAsFixed(1)).join(','));
+  /// Analyse audio en arrière-plan (tempo, tonalité, énergie) pour AutoRemix.
+  bool get autoAnalyze => _prefs.getBool('autoAnalyze') ?? true;
+  set autoAnalyze(bool v) => _set('autoAnalyze', v);
+
   bool get smartQueue => _prefs.getBool('smartQueue') ?? true;
   set smartQueue(bool v) => _set('smartQueue', v);
   bool get skipMissing => _prefs.getBool('skipMissing') ?? true;
@@ -127,7 +131,7 @@ class Settings extends ChangeNotifier {
 
   static const _sections = {
     'appearance': ['themeMode', 'animationIntensity', 'blurIntensity', 'colorIntensity', 'reduceMotion', 'textScale', 'language'],
-    'audio': ['remixMode', 'crossfadeSeconds', 'normalize', 'limiter', 'eqPreset', 'customEq', 'smartQueue', 'skipMissing'],
+    'audio': ['remixMode', 'autoAnalyze', 'crossfadeSeconds', 'normalize', 'limiter', 'eqPreset', 'customEq', 'smartQueue', 'skipMissing'],
     'library': ['importMode', 'autoGroupDuplicates', 'storageLimitGb'],
     'privacy': ['keepHistory', 'keepSearchHistory', 'recommendations'],
     'windows': ['miniPlayerOpacity'],

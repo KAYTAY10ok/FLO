@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../analysis/analysis_service.dart';
 import '../../core/library.dart';
 import '../../core/settings.dart';
 import '../../core/storage.dart';
@@ -16,6 +17,7 @@ import '../i18n.dart';
 import '../import_actions.dart';
 import '../navigation.dart';
 import '../widgets/common.dart';
+import '../widgets/player_widgets.dart';
 import 'duplicates_screen.dart';
 import 'onboarding.dart';
 import 'stats_screen.dart';
@@ -138,41 +140,11 @@ class SettingsScreen extends StatelessWidget {
                 title: context.tr('Audio et AutoRemix', 'Audio & AutoRemix'),
                 section: 'audio',
                 children: [
-                  ListTile(
-                    title: const Text('AutoRemix'),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          s.remixMode == RemixMode.smooth
-                              ? context.tr(
-                                  'Smooth : fondu enchaîné de ${s.crossfadeSeconds} s',
-                                  'Smooth: ${s.crossfadeSeconds}s crossfade',
-                                )
-                              : context.tr(
-                                  'Original : lecture classique, sans blanc',
-                                  'Original: classic gapless playback',
-                                ),
-                        ),
-                        const SizedBox(height: 8),
-                        SegmentedButton<RemixMode>(
-                          showSelectedIcon: false,
-                          segments: const [
-                            ButtonSegment(
-                              value: RemixMode.original,
-                              label: Text('Original'),
-                            ),
-                            ButtonSegment(
-                              value: RemixMode.smooth,
-                              label: Text('Smooth'),
-                            ),
-                          ],
-                          selected: {s.remixMode},
-                          onSelectionChanged: (v) => s.remixMode = v.first,
-                        ),
-                      ],
-                    ),
+                  const ListTile(
+                    title: Text('AutoRemix'),
+                    subtitle: Padding(padding: EdgeInsets.only(top: 8), child: RemixModePicker()),
                   ),
+                  const _AnalysisTile(),
                   ListTile(
                     title: Text(
                       context.tr('Durée du fondu', 'Crossfade length'),
@@ -182,9 +154,9 @@ class SettingsScreen extends StatelessWidget {
                       max: 20,
                       divisions: 20,
                       label: '${s.crossfadeSeconds} s',
-                      onChanged: s.remixMode == RemixMode.smooth
-                          ? (v) => s.crossfadeSeconds = v.round()
-                          : null,
+                      onChanged: s.remixMode == RemixMode.original
+                          ? null
+                          : (v) => s.crossfadeSeconds = v.round(),
                     ),
                     trailing: Text('${s.crossfadeSeconds} s'),
                   ),
@@ -838,5 +810,36 @@ class _StorageLimitTileState extends State<_StorageLimitTile> {
         onChanged: (v) => s.storageLimitGb = v ?? 10,
       ),
     );
+  }
+}
+
+/// Analyse audio : activation, progression, nouvelle analyse.
+class _AnalysisTile extends StatelessWidget {
+  const _AnalysisTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Settings>();
+    final a = context.watch<AnalysisService>();
+    final done = a.analyzedCount, total = a.totalCount;
+    return Column(children: [
+      SwitchListTile(
+        title: Text(context.tr('Analyse audio automatique', 'Automatic audio analysis')),
+        subtitle: Text(context.tr(
+            'Tempo, tonalité et énergie pour DJ, Cinematic, Smart et Smart Queue. $done / $total titre(s) analysé(s)${a.running ? ' · en cours…' : ''}',
+            'Tempo, key and energy for DJ, Cinematic, Smart and Smart Queue. $done / $total track(s) analyzed${a.running ? ' · running…' : ''}')),
+        value: s.autoAnalyze,
+        onChanged: (v) => s.autoAnalyze = v,
+      ),
+      if (total > 0 && done < total)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: LinearProgressIndicator(value: done / total, minHeight: 3, borderRadius: BorderRadius.circular(2)),
+        ),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(onPressed: a.reset, child: Text(context.tr('Refaire l\'analyse', 'Re-analyze'))),
+      ),
+    ]);
   }
 }

@@ -5,7 +5,9 @@ import 'package:flo/core/database.dart';
 import 'package:flo/core/library.dart';
 import 'package:flo/core/paths.dart';
 import 'package:flo/core/settings.dart';
+import 'package:flo/analysis/audio_analysis.dart';
 import 'package:flo/player/crossfade.dart';
+import 'package:flo/player/transition.dart';
 import 'package:flo/player/deck.dart';
 import 'package:flo/player/play_queue.dart';
 import 'package:flo/player/player_controller.dart';
@@ -70,6 +72,13 @@ class FakeDeck implements Deck {
 
   @override
   Future<void> setFilters(String f) async => filters = f;
+  double rate = 1;
+  final rates = <double>[];
+  @override
+  Future<void> setRate(double r) async {
+    rate = r;
+    rates.add(r);
+  }
   @override
   Stream<Duration> get positionStream => _pos.stream;
   @override
@@ -243,6 +252,33 @@ void main() {
     File(library.paths.resolve(library.tracks[1].path)).deleteSync();
     await player.playTracks(library.tracks, start: 1);
     expect(player.current!.title, 'Titre 3');
+  });
+
+  test('AutoRemix DJ : entrante calée sur son premier temps, tempo ajusté, départ sur un temps', () async {
+    settings.remixMode = RemixMode.dj;
+    final ids = library.tracks.map((t) => t.id).toList();
+    TrackAnalysis an(double bpm, int offsetMs) => TrackAnalysis(
+          bpm: bpm, bpmConfidence: .9, beatOffset: Duration(milliseconds: offsetMs), key: 0, keyConfidence: 1,
+          energy: .7, introEnd: Duration.zero, outroStart: const Duration(seconds: 98), duration: const Duration(seconds: 100),
+        );
+    player.analysisOf = (id) => id == ids[0] ? an(120, 0) : an(124, 300);
+    await player.playTracks(library.tracks);
+    final a = FakeDeck.all[0], b = FakeDeck.all[1];
+    // 16 temps à 120 BPM = 8 s ; départ sur le temps à 92 s.
+    a.emit(const Duration(seconds: 84));
+    await pumpEventQueue();
+    expect(b.path, endsWith('t2.mp3'));
+    expect(b.position, const Duration(milliseconds: 300), reason: 'entrante sur son premier temps');
+    expect(b.rate, closeTo(120 / 124, 1e-9));
+    a.emit(const Duration(milliseconds: 91400));
+    await pumpEventQueue();
+    expect(player.isCrossfading, isFalse, reason: 'attend le temps exact');
+    await Future<void>.delayed(const Duration(milliseconds: 750));
+    expect(player.isCrossfading, isTrue);
+    expect(player.lastTransition?.style, TransitionStyle.dj);
+    expect(player.current!.title, 'Titre 2');
+    await player.next(); // action manuelle : fin du fondu, vitesse normale
+    expect(FakeDeck.all.every((d) => !d.playing || d.rate == 1), isTrue);
   });
 
   test('égaliseur appliqué aux deux platines', () async {

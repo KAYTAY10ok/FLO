@@ -163,7 +163,7 @@ enum SmartPlaylistKind { recentlyAdded, mostPlayed, neverPlayed, forgotten, favo
 
 /// Lien conservé depuis un réseau social, en attente du vrai morceau.
 class Find {
-  Find({required this.id, required this.url, required this.kind, this.title, this.savedAt, required this.addedAt, this.trackId});
+  Find({required this.id, required this.url, required this.kind, this.title, this.savedAt, required this.addedAt, this.trackId, this.external});
   final int id;
   final String url;
   final FindKind kind;
@@ -173,7 +173,12 @@ class Find {
 
   /// Titre de la bibliothèque associé quand le morceau a été trouvé.
   final int? trackId;
-  bool get found => trackId != null;
+
+  /// Disponible hors de FLŌ, sans retéléchargement : `applemusic:ID|Titre — Artiste`.
+  final String? external;
+  bool get found => trackId != null || external != null;
+  String? get externalId => external?.split('|').first.split(':').last;
+  String? get externalLabel => external != null && external!.contains('|') ? external!.split('|').sublist(1).join('|') : null;
 }
 
 class ListeningStats {
