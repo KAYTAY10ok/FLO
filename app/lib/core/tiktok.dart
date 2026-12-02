@@ -208,13 +208,19 @@ String? _url(Object? v) {
 }
 
 /// Identifiant d'un son dans un lien `tiktok.com/music/nom-123456`.
-String? soundIdFromUrl(String url) => RegExp(r'tiktok\.com/music/[^?#]*?-?(\d{6,})').firstMatch(url)?.group(1);
+/// Accepte aussi les liens de partage `tiktokv.com/share/music/123.html`.
+String? soundIdFromUrl(String url) =>
+    RegExp(r'tiktokv?\.com/(?:share/)?music/[^?#]*?-?(\d{6,})').firstMatch(url)?.group(1);
 
 /// Erreur de synchronisation TikTok (session expirée, page introuvable…).
 class TikTokException implements Exception {
-  TikTokException(this.message, {this.sessionExpired = false});
+  TikTokException(this.message, {this.sessionExpired = false, this.noSoundsTab = false});
   final String message;
   final bool sessionExpired;
+
+  /// Le site TikTok n'affiche pas Favoris › Sons (version ordinateur et mobile) :
+  /// il reste l'export des données TikTok.
+  final bool noSoundsTab;
   @override
   String toString() => message;
 }
@@ -262,4 +268,30 @@ TikTokProfile? parsePassportAccount(Object? json) {
     avatar: _url(d['avatar_url']) ?? _url(d['avatar_larger']) ?? _url(d['avatar_thumb']),
     secUid: _str(d['sec_user_id']),
   );
+}
+
+/// Le son d'une page TikTok : page d'une vidéo (son de la vidéo) ou page
+/// d'un son. Les autres sons de la page (suggestions) sont ignorés.
+TikTokSound? soundOfPage(Object? data, {String? url}) {
+  if (data is Map) {
+    final scope = data['__DEFAULT_SCOPE__'] is Map ? data['__DEFAULT_SCOPE__'] as Map : data;
+    // Vidéo : webapp.video-detail › itemInfo › itemStruct › music.
+    final video = scope['webapp.video-detail'];
+    if (video is Map) {
+      final item = (video['itemInfo'] is Map ? video['itemInfo']['itemStruct'] : null);
+      if (item is Map && item['music'] is Map) {
+        final s = extractSounds(item['music']).firstOrNull;
+        if (s != null) return s;
+      }
+    }
+    // Son : webapp.music-detail › musicInfo › music.
+    final music = scope['webapp.music-detail'];
+    if (music is Map && music['musicInfo'] is Map) {
+      final s = extractSounds((music['musicInfo'] as Map)['music']).firstOrNull;
+      if (s != null) return s;
+    }
+  }
+  final all = extractSounds(data);
+  final id = url == null ? null : soundIdFromUrl(url);
+  return all.where((s) => s.id == id).firstOrNull ?? (id == null ? null : all.firstOrNull);
 }

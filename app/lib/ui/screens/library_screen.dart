@@ -7,6 +7,7 @@ import '../../core/library.dart';
 import '../../core/models.dart';
 import '../../player/player_controller.dart';
 import '../i18n.dart';
+import '../link_actions.dart';
 import '../import_actions.dart';
 import '../navigation.dart';
 import '../widgets/common.dart';
@@ -61,12 +62,14 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
             tooltip: context.tr('Plus', 'More'),
             icon: const Icon(Icons.more_horiz_rounded),
             onSelected: (v) => switch (v) {
+              'link' => addLinksFlow(context),
               'import' => pushPage(context, const SmartImportScreen()),
               'duplicates' => pushPage(context, const DuplicatesScreen()),
               _ => rescanLibrary(context),
             },
             itemBuilder: (_) => [
-              PopupMenuItem(value: 'import', child: ListTile(leading: const Icon(Icons.move_to_inbox_rounded), title: const Text('Smart Import'), contentPadding: EdgeInsets.zero)),
+              PopupMenuItem(value: 'link', child: ListTile(leading: const Icon(Icons.content_paste_rounded), title: Text(context.tr('Coller un lien', 'Paste a link')), contentPadding: EdgeInsets.zero)),
+              PopupMenuItem(value: 'import', child: ListTile(leading: const Icon(Icons.move_to_inbox_rounded), title: Text(context.tr('Liens et vidéos', 'Links and videos')), contentPadding: EdgeInsets.zero)),
               PopupMenuItem(value: 'duplicates', child: ListTile(leading: const Icon(Icons.layers_rounded), title: Text(context.tr('Doublons', 'Duplicates')), contentPadding: EdgeInsets.zero)),
               PopupMenuItem(value: 'rescan', child: ListTile(leading: const Icon(Icons.refresh_rounded), title: Text(context.tr('Réanalyser', 'Rescan')), contentPadding: EdgeInsets.zero)),
             ],

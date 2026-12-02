@@ -226,8 +226,8 @@ void main() {
     await tester.pumpWidget(await app());
     await tester.pumpAndSettle();
 
-    // Smart Import depuis l'accueil : coller un lien TikTok.
-    await tester.tap(find.text('Smart Import'));
+    // Liens depuis l'accueil : coller un lien TikTok.
+    await tester.tap(find.text('Liens'));
     await tester.pumpAndSettle();
     expect(find.text('À trouver (0)'), findsOneWidget);
     await tester.tap(find.text('Coller un lien'));

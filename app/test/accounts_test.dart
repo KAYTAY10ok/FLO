@@ -59,6 +59,8 @@ class FakeTikTok implements TikTokBridge {
       ),
   ];
   final sessions = <String>[];
+  bool noSoundsTab = false;
+  final links = <String>[];
 
   @override
   Future<TikTokProfile> profile(String session) async {
@@ -70,13 +72,18 @@ class FakeTikTok implements TikTokBridge {
   @override
   Future<List<TikTokSound>> favoriteSounds(String session, TikTokProfile who, {int? max, void Function(int count)? progress}) async {
     sessions.add(session);
+    if (noSoundsTab) throw TikTokException('TikTok n\'affiche pas tes sons favoris sur son site', noSoundsTab: true);
     progress?.call(sounds.length);
     return sounds;
   }
 
   @override
-  Future<TikTokSound?> soundFromLink(String session, String url) async =>
-      const TikTokSound(id: '9999', title: 'Lien partagé', author: 'ami', playUrl: 'https://sf16.tiktokcdn.com/obj/lien.mp3');
+  Future<TikTokSound?> soundFromLink(String session, String url) async {
+    links.add(url);
+    if (url.contains('introuvable')) return null;
+    final id = soundIdFromUrl(url) ?? '9999';
+    return TikTokSound(id: id, title: 'Lien partagé $id', author: 'ami', playUrl: 'https://sf16.tiktokcdn.com/obj/lien$id.mp3', cover: 'https://p/$id.jpeg');
+  }
 }
 
 void main() {
@@ -131,6 +138,7 @@ void main() {
     /// Faux yt-dlp : -j renvoie les infos ; sinon « télécharge » un fichier.
     Future<(int, String, String)> fakeYtDlp(String exe, List<String> args) async {
       calls.add(args);
+      if (args.contains('-U')) return (0, 'yt-dlp is up to date', '');
       final url = args.last;
       if (url.contains('supprimee')) return (1, '', 'ERROR: [youtube] xyz: Video unavailable');
       if (args.contains('-j')) {
@@ -247,14 +255,14 @@ void main() {
       }
       expect(s.cloudDownloads[after[2].id], startsWith('failed:Limite'));
       expect(s.cloudDownloads.containsKey(after[3].id), isFalse, reason: 'file arrêtée');
-      expect(s.lastError, startsWith('Limite'));
+      expect(s.lastError, contains('Limite d\'espace'));
     });
 
     test('TikTok : déconnexion, sons en ligne retirés, sons téléchargés gardés ; lien partagé ajouté en tête', () async {
       final s = service();
       final a = await s.connectTikTok('c');
       final added = await s.addTikTokLink(a, 'https://www.tiktok.com/music/lien-9999');
-      expect(added!.title, 'Lien partagé');
+      expect(added!.title, 'Lien partagé 9999');
       expect(s.soundsOf(a).first.id, added.id);
       expect(library.playlists.single.trackIds.first, added.id);
       s.downloadSounds([s.soundsOf(a)[1]]);
@@ -283,8 +291,93 @@ void main() {
       final a = await s.connectTikTok('c');
       await pumpEventQueue(times: 50);
       final t = s.soundsOf(a).single;
-      expect(library.playable(t), 'https://sf16.tiktokcdn.com/obj/lien.mp3');
+      expect(library.playable(t), 'https://sf16.tiktokcdn.com/obj/lien9999.mp3');
       expect(await s.refreshSound(t), isTrue);
+    });
+
+    test('lien collé : TikTok devient un son jouable (nom, image), le reste va dans « À trouver »', () async {
+      final s = service();
+      final res = await s.addLinks('Écoute ça https://vm.tiktok.com/ZMabc/ et https://www.youtube.com/watch?v=abcdefghijk !');
+      expect(res.length, 2);
+      final t = res.first.track!;
+      expect(t.title, 'Lien partagé 9999');
+      expect(t.artist, 'ami');
+      expect(t.artwork, isNotNull);
+      expect(library.isCloud(t), isTrue);
+      expect(library.playable(t), 'https://sf16.tiktokcdn.com/obj/lien9999.mp3');
+      expect(library.tracks.any((x) => x.id == t.id), isTrue, reason: 'dans la bibliothèque, jouable');
+      expect(res[1].track, isNull);
+      expect(res[1].find, isNotNull);
+      expect(library.finds.single.url, contains('youtube.com'));
+      // Page TikTok illisible : gardé dans « À trouver », avec la raison.
+      final miss = await s.addLinks('https://www.tiktok.com/@x/video/introuvable');
+      expect(miss.single.track, isNull);
+      expect(miss.single.error, 'Aucun son trouvé sur cette page TikTok');
+    });
+
+    test('anciens liens TikTok « à trouver » convertis en sons jouables', () async {
+      final s = service();
+      library.addFinds([
+        FindEntry(url: 'https://www.tiktok.com/music/Nuit-Bleue-7000000001', kind: FindKind.sound),
+        FindEntry(url: 'https://www.youtube.com/watch?v=abcdefghijk', kind: FindKind.like),
+      ]);
+      expect(await s.resolveTikTokFinds(), 1);
+      final tiktokFind = library.finds.firstWhere((f) => f.url.contains('tiktok'));
+      expect(tiktokFind.found, isTrue);
+      expect(library.byId(tiktokFind.trackId!)!.title, 'Lien partagé 7000000001');
+      expect(library.finds.firstWhere((f) => f.url.contains('youtube')).found, isFalse);
+    });
+
+    test('site sans Favoris › Sons : compte signalé ; export importé, sons complétés en arrière-plan', () async {
+      tiktok.noSoundsTab = true;
+      final s = service();
+      final a = await s.connectTikTok('c');
+      expect(s.needsExport, contains(a.id));
+      expect(s.soundsOf(a), isEmpty);
+      final export = File('${root.path}/user_data.json')
+        ..writeAsStringSync(jsonEncode({
+          'Activity': {
+            'Favorite Sounds': {
+              'FavoriteSoundList': [
+                {'Date': '2026-11-02 10:00:00', 'Link': 'https://www.tiktok.com/music/Nuit-Bleue-Slowed-7000000001'},
+                {'Date': '2026-11-05 10:00:00', 'Link': 'https://www.tiktok.com/music/son-original-7000000002'},
+              ],
+            },
+            'Favorite Videos': {
+              'FavoriteVideoList': [
+                {'Date': '2026-11-01 10:00:00', 'Link': 'https://www.tiktokv.com/share/video/7100000000/'},
+              ],
+            },
+          },
+        }));
+      expect(await s.importFavoriteSoundsExport(export.path, into: a), 2);
+      await pumpEventQueue(times: 80);
+      final sounds = s.soundsOf(a);
+      expect(sounds.length, 2, reason: 'seulement les sons, pas les vidéos');
+      // Le plus récent d'abord ; nom, auteur, image et audio relus sur la page du son.
+      expect(sounds.first.title, 'Lien partagé 7000000002');
+      expect(sounds.first.artist, 'ami');
+      expect(sounds.first.artwork, isNotNull);
+      expect(library.playable(sounds.last), 'https://sf16.tiktokcdn.com/obj/lien7000000001.mp3');
+      expect(library.playlists.single.name, 'Favoris TikTok · @gab');
+    });
+
+    test('téléchargement refusé (lien expiré) : lien relu puis second essai réussi', () async {
+      tiktok.sounds = [const TikTokSound(id: '7000000003', title: 'Expiré', playUrl: 'https://sf/casse.mp3', duration: Duration(seconds: 20))];
+      final s = service();
+      final a = await s.connectTikTok('c');
+      await pumpEventQueue(times: 20);
+      final t = s.soundsOf(a).single;
+      expect(library.playable(t), 'https://sf/casse.mp3');
+      s.downloadSounds([t]);
+      await pumpEventQueue(times: 50);
+      while (s.cloudQueued > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      final after = library.byId(t.id)!;
+      expect(library.isCloud(after), isFalse, reason: 'téléchargé au second essai');
+      expect(File(library.playable(after)).readAsStringSync(), contains('lien7000000003.mp3'));
+      expect(s.cloudDownloads[t.id], isNull);
     });
 
     test('TikTok : session expirée, erreur claire', () async {

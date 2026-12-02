@@ -85,6 +85,8 @@ class TikTokWeb implements TikTokBridge {
 
   /// Remet la session du compte dans les vues web, sauf si elle y est déjà.
   static Future<void> _restore(String session) async {
+    // Sans compte (lien public) : on garde les cookies tels quels.
+    if (session.isEmpty) return;
     final wanted = (jsonDecode(session) as List).cast<Map>();
     final m = _cookies;
     final current = [for (final c in await m.getCookies(url: _site)) {'name': c.name, 'value': '${c.value ?? ''}'}];
@@ -145,17 +147,17 @@ class TikTokWeb implements TikTokBridge {
 ''';
 
   /// Ouvre [url] dans une vue web cachée, avec la session, et exécute [work].
-  Future<T> _page<T>(String session, String url, Future<T> Function(_Page page) work) => _exclusive(() async {
+  Future<T> _page<T>(String session, String url, Future<T> Function(_Page page) work, {bool mobile = false}) => _exclusive(() async {
         await _restore(session);
         final loaded = Completer<void>();
         final view = HeadlessInAppWebView(
           webViewEnvironment: environment,
           // Taille d'un écran d'ordinateur : sans elle, la page ne charge pas
           // la suite des listes (défilement infini) et masque des onglets.
-          initialSize: const Size(1366, 900),
+          initialSize: mobile ? const Size(430, 932) : const Size(1366, 900),
           initialUrlRequest: URLRequest(url: WebUri(url)),
           initialSettings: InAppWebViewSettings(
-            userAgent: desktopUserAgent,
+            userAgent: mobile ? mobileUserAgent : desktopUserAgent,
             mediaPlaybackRequiresUserGesture: true,
             javaScriptEnabled: true,
             isInspectable: kDebugMode,
@@ -197,21 +199,35 @@ class TikTokWeb implements TikTokBridge {
   static Future<TikTokProfile?> profileIn(InAppWebViewController c) => _Page(c).findProfile();
 
   @override
-  Future<List<TikTokSound>> favoriteSounds(String session, TikTokProfile who, {int? max, void Function(int count)? progress}) =>
-      _page(session, who.profileUrl, (page) async {
+  Future<List<TikTokSound>> favoriteSounds(String session, TikTokProfile who, {int? max, void Function(int count)? progress}) async {
+    // Version ordinateur d'abord ; sans Favoris › Sons (ou sans aucun son
+    // lisible), la version mobile du site.
+    try {
+      final desktop = await _favoriteSounds(session, who, max: max, progress: progress, mobile: false);
+      if (desktop.isNotEmpty) return desktop;
+    } on TikTokException catch (e) {
+      if (!e.noSoundsTab) rethrow;
+    }
+    final phone = await _favoriteSounds(session, who, max: max, progress: progress, mobile: true);
+    if (phone.isEmpty) throw TikTokException('TikTok n\'affiche pas tes sons favoris sur son site', noSoundsTab: true);
+    return phone;
+  }
+
+  Future<List<TikTokSound>> _favoriteSounds(String session, TikTokProfile who, {int? max, void Function(int count)? progress, required bool mobile}) =>
+      _page(session, who.profileUrl, mobile: mobile, (page) async {
         // Onglets cherchés pendant quelques secondes (la page se construit en JavaScript).
         if (!await page.clickTab(const ['favorites-tab', 'favorite-tab'], const ['Favoris', 'Favorites', 'Favoritos', 'Preferiti', 'Favoriten'],
             within: const Duration(seconds: 20))) {
           final url = (await page.c.getUrl())?.toString() ?? '';
           if (url.contains('/login')) throw TikTokException('Session TikTok expirée : reconnecte le compte', sessionExpired: true);
-          throw TikTokException('Onglet Favoris introuvable sur ton profil TikTok (page : $url)');
+          throw TikTokException('Onglet Favoris introuvable sur ton profil TikTok (page : $url)', noSoundsTab: true);
         }
         await page.wait(const Duration(seconds: 2));
         await page.drain(); // réponses des vidéos favorites : ignorées
         if (!await page.clickTab(const ['favorites-sound', 'favorite-sound', 'sound-tab', 'music-tab', 'favorites-music'],
             const ['Sons', 'Sounds', 'Sonidos', 'Suoni', 'Musique', 'Music', 'Sound'],
             within: const Duration(seconds: 10))) {
-          throw TikTokException('Favoris › Sons introuvable sur le site TikTok');
+          throw TikTokException('TikTok n\'affiche pas tes sons favoris sur son site', noSoundsTab: true);
         }
         final sounds = <String, TikTokSound>{};
         var still = 0;
@@ -242,16 +258,22 @@ class TikTokWeb implements TikTokBridge {
 
   @override
   Future<TikTokSound?> soundFromLink(String session, String url) => _page(session, url, (page) async {
-        await page.wait(const Duration(seconds: 2));
-        final id = soundIdFromUrl((await page.c.getUrl())?.toString() ?? url);
-        final sounds = extractSounds(await page.universalData());
-        for (final (_, text) in await page.drain()) {
-          try {
-            sounds.addAll(extractSounds(jsonDecode(text)));
-          } catch (_) {}
+        // Lien court (vm.tiktok.com) : la page suit la redirection ; on attend
+        // les données de la vidéo ou du son, quelques secondes au plus.
+        for (var i = 0; i < 12; i++) {
+          await page.wait(const Duration(milliseconds: 800));
+          final here = (await page.c.getUrl())?.toString() ?? url;
+          final found = soundOfPage(await page.universalData(), url: here);
+          if (found != null && found.playUrl != null) return found;
+          for (final (_, text) in await page.drain()) {
+            try {
+              final s = soundOfPage(jsonDecode(text), url: here);
+              if (s != null && s.playUrl != null) return s;
+            } catch (_) {}
+          }
+          if (i == 11 && found != null) return found;
         }
-        if (sounds.isEmpty) return null;
-        return sounds.where((s) => s.id == id).firstOrNull ?? sounds.first;
+        return null;
       });
 }
 

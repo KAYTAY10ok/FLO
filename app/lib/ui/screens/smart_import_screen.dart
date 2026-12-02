@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -13,6 +12,10 @@ import '../../core/smart_import.dart';
 import '../../core/social_export.dart';
 import '../../platform/iphone_music.dart';
 import '../../player/player_controller.dart';
+import '../../core/accounts_service.dart';
+import '../link_actions.dart';
+import '../theme.dart';
+import '../widgets/track_tile.dart';
 import '../i18n.dart';
 import '../import_actions.dart';
 import '../widgets/common.dart';
@@ -21,8 +24,34 @@ import '../widgets/common.dart';
 /// - export officiel TikTok / Instagram → les N favoris les plus récents ;
 /// - liens partagés ou collés → liste « À trouver » ;
 /// - vidéo enregistrée avec le bouton officiel de l'app → son importé.
-class SmartImportScreen extends StatelessWidget {
+class SmartImportScreen extends StatefulWidget {
   const SmartImportScreen({super.key});
+
+  @override
+  State<SmartImportScreen> createState() => _SmartImportScreenState();
+}
+
+class _SmartImportScreenState extends State<SmartImportScreen> {
+  bool _converting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Anciens liens TikTok « à trouver » : convertis en sons jouables.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _convert());
+  }
+
+  Future<void> _convert() async {
+    final service = context.read<AccountsService>();
+    final pending = context.read<Library>().finds.where((f) => !f.found && detectPlatform(f.url) == SocialPlatform.tiktok);
+    if (service.tiktok == null || pending.isEmpty || _converting) return;
+    setState(() => _converting = true);
+    try {
+      await service.resolveTikTokFinds();
+    } finally {
+      if (mounted) setState(() => _converting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,27 +59,45 @@ class SmartImportScreen extends StatelessWidget {
     final finds = library.finds;
     final pending = finds.where((f) => !f.found).toList();
     final done = finds.where((f) => f.found).toList();
-    final previewable = pending
-        .where((f) => f.caption == null && const [SocialPlatform.tiktok, SocialPlatform.youtube].contains(detectPlatform(f.url)))
-        .toList();
+    // Sons ajoutés par lien (sans compte), du plus récent au plus ancien.
+    final linked = library.allTracks.where((t) => library.isCloud(t) || library.cloudOf(t.id) != null).where((t) => library.cloudOf(t.id)?.accountId == null).toList()
+      ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
     final t = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Smart Import')),
+      appBar: AppBar(title: Text(context.tr('Liens et vidéos', 'Links and videos'))),
       body: ListView(padding: const EdgeInsets.only(bottom: 140), children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            onPressed: () => addLinksFlow(context),
+            icon: const Icon(Icons.content_paste_rounded),
+            label: Text(context.tr('Coller un lien', 'Paste a link')),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+          child: Text(
+            context.tr(
+                'TikTok : copie le lien d\'une vidéo ou d\'un son (Partager › Copier le lien), puis colle-le ici : le son arrive dans ta bibliothèque avec son nom et son image, prêt à écouter ou à télécharger. YouTube et Instagram : le lien est gardé dans « À trouver ».',
+                'TikTok: copy a video or sound link (Share › Copy link), then paste it here: the sound lands in your library with its name and image, ready to play or download. YouTube and Instagram: the link is kept in “To find”.'),
+            style: t.textTheme.bodySmall,
+          ),
+        ),
+        if (linked.isNotEmpty) ...[
+          SectionHeader(context.tr('Sons ajoutés par lien (${linked.length})', 'Sounds added by link (${linked.length})'),
+              action: context.tr('Tout écouter', 'Play all'), onAction: () => context.read<PlayerController>().playTracks(linked)),
+          for (final (i, tr) in linked.indexed) TrackTile(track: tr, context_: linked, index: i),
+        ],
+        SectionHeader(context.tr('Autres sources', 'Other sources')),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Wrap(spacing: 10, runSpacing: 10, children: [
             _ActionCard(
               icon: Icons.archive_outlined,
-              title: context.tr('Mes favoris TikTok / Instagram', 'My TikTok / Instagram favorites'),
-              subtitle: context.tr('Depuis l\'export officiel de tes données', 'From your official data export'),
+              title: context.tr('Export TikTok / Instagram', 'TikTok / Instagram export'),
+              subtitle: context.tr('Sons favoris et liens, depuis l\'export de tes données', 'Favorite sounds and links, from your data export'),
               onTap: () => importSocialExport(context),
-            ),
-            _ActionCard(
-              icon: Icons.content_paste_rounded,
-              title: context.tr('Coller un lien', 'Paste a link'),
-              subtitle: context.tr('TikTok, Instagram, YouTube…', 'TikTok, Instagram, YouTube…'),
-              onTap: () => pasteLinks(context),
             ),
             if (IphoneMusic.available)
               _ActionCard(
@@ -67,20 +114,12 @@ class SmartImportScreen extends StatelessWidget {
             ),
           ]),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-          child: Text(
-            context.tr(
-                'FLŌ ne télécharge rien depuis TikTok, Instagram ou YouTube : c\'est interdit par leurs conditions. Enregistre la vidéo avec le bouton officiel de l\'app pour en garder le son, ou garde le lien ici pour retrouver le morceau.',
-                'FLŌ never downloads from TikTok, Instagram or YouTube: their terms forbid it. Save the video with the app\'s official button to keep its audio, or keep the link here to find the song.'),
-            style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
+        SectionHeader(context.tr('À trouver (${pending.length})', 'To find (${pending.length})')),
+        if (_converting)
+          ListTile(
+            leading: const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+            title: Text(context.tr('Conversion des liens TikTok en sons…', 'Turning TikTok links into sounds…')),
           ),
-        ),
-        SectionHeader(
-          context.tr('À trouver (${pending.length})', 'To find (${pending.length})'),
-          action: previewable.isEmpty ? null : context.tr('Légendes (${previewable.length})', 'Captions (${previewable.length})'),
-          onAction: () => fetchCaptions(context, previewable),
-        ),
         if (pending.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
@@ -168,10 +207,22 @@ class _FindTile extends StatelessWidget {
     final track = find.trackId == null ? null : library.byId(find.trackId!);
     final date = find.savedAt ?? find.addedAt;
     final inAppleMusic = track == null && find.external != null;
+    final service = context.watch<AccountsService>();
+    final tiktok = platform == SocialPlatform.tiktok;
     return ListTile(
-      leading: CircleAvatar(child: Icon(platformIcon(platform), size: 20)),
+      leading: track != null
+          ? Artwork(artwork: track.artwork, size: 48, radius: FloRadius.xs, seed: track.title)
+          : ClipRRect(
+              borderRadius: BorderRadius.circular(FloRadius.xs),
+              child: SizedBox.square(
+                dimension: 48,
+                child: find.thumbnail == null
+                    ? ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHigh, child: Icon(platformIcon(platform), size: 22))
+                    : Image.network(find.thumbnail!, fit: BoxFit.cover, errorBuilder: (_, _, _) => Icon(platformIcon(platform))),
+              ),
+            ),
       title: Text(
-        track?.title ?? find.externalLabel ?? find.title ?? find.url.replaceFirst(RegExp(r'^https?://(www\.)?'), ''),
+        track?.title ?? find.externalLabel ?? find.title ?? find.caption ?? context.tr('Vidéo ${platformName(platform)}', '${platformName(platform)} video'),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -183,6 +234,7 @@ class _FindTile extends StatelessWidget {
           MaterialLocalizations.of(context).formatShortDate(date),
           if (track != null) track.displayArtist,
           if (inAppleMusic) context.tr('dans Apple Music', 'in Apple Music'),
+          if (find.downloadError != null) find.downloadError!,
         ].join(' · ') +
             (find.caption != null && track == null && !inAppleMusic ? '\n« ${find.caption} »${find.author != null ? ' — ${find.author}' : ''}' : ''),
         maxLines: 2,
@@ -203,9 +255,39 @@ class _FindTile extends StatelessWidget {
                     if (context.mounted) await context.read<PlayerController>().pause();
                   },
                 )
-              : const Icon(Icons.chevron_right_rounded),
+              : tiktok && service.tiktok != null
+                  // TikTok pas encore converti : réessayer d'en faire un son jouable.
+                  ? IconButton(
+                      tooltip: context.tr('Écouter', 'Play'),
+                      icon: const Icon(Icons.play_circle_outline_rounded),
+                      onPressed: () => _listenTikTok(context),
+                    )
+                  : service.canDownload && platform == SocialPlatform.youtube
+                      ? (find.downloading
+                          ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2))
+                          : IconButton(
+                              tooltip: context.tr('Télécharger', 'Download'),
+                              icon: const Icon(Icons.download_rounded),
+                              onPressed: () => service.enqueue([find]),
+                            ))
+                      : const Icon(Icons.more_horiz_rounded),
       onTap: () => _actions(context),
     );
+  }
+
+  Future<void> _listenTikTok(BuildContext context) async {
+    final service = context.read<AccountsService>();
+    final player = context.read<PlayerController>();
+    final library = context.read<Library>();
+    showSnack(context, context.tr('Recherche du son…', 'Looking up the sound…'));
+    final res = await service.addLinks(find.url);
+    final t = res.firstOrNull?.track;
+    if (t != null) {
+      library.linkFind(find, t);
+      await player.playTrack(t);
+    } else if (context.mounted) {
+      showSnack(context, context.tr('Son introuvable : ${res.firstOrNull?.error ?? 'page TikTok illisible'}', 'Sound not found: ${res.firstOrNull?.error ?? 'unreadable TikTok page'}'));
+    }
   }
 
   Future<void> _actions(BuildContext context) async {
@@ -303,19 +385,7 @@ Future<Track?> pickLibraryTrack(BuildContext context, {String initial = ''}) {
 }
 
 /// Colle un ou plusieurs liens depuis le presse-papiers (ou saisis à la main).
-Future<void> pasteLinks(BuildContext context) async {
-  final library = context.read<Library>();
-  final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
-  if (!context.mounted) return;
-  var urls = extractUrls(clip);
-  if (urls.isEmpty) {
-    final typed = await promptText(context, title: context.tr('Coller un lien', 'Paste a link'), hint: 'https://www.tiktok.com/…', ok: context.tr('Ajouter', 'Add'));
-    urls = extractUrls(typed ?? '');
-  }
-  if (urls.isEmpty || !context.mounted) return;
-  final n = library.addFinds([for (final u in urls) FindEntry(url: u, kind: FindKind.shared, date: DateTime.now())]);
-  showSnack(context, n == 0 ? context.tr('Lien déjà enregistré', 'Link already saved') : context.tr('$n lien(s) ajouté(s) à « À trouver »', '$n link(s) added to “To find”'));
-}
+Future<void> pasteLinks(BuildContext context) => addLinksFlow(context);
 
 /// Vidéos enregistrées avec le bouton officiel de l'app : seul le son est gardé.
 /// Sur iPhone, le sélecteur ouvre la photothèque.
@@ -365,8 +435,19 @@ Future<void> importSocialExport(BuildContext context) async {
     if (context.mounted) showSnack(context, context.tr('Fichier illisible : $e', 'Unreadable file: $e'));
     return;
   }
+  // Sons favoris TikTok : directement des sons jouables du compte TikTok.
+  final service = context.read<AccountsService>();
+  final sounds = entries.where((e) => e.platform == SocialPlatform.tiktok && e.kind == FindKind.sound).length;
+  if (sounds > 0 && service.tiktok != null) {
+    final n = await service.importFavoriteSoundsExport(path);
+    entries = entries.where((e) => !(e.platform == SocialPlatform.tiktok && e.kind == FindKind.sound)).toList();
+    if (context.mounted) {
+      showSnack(context, context.tr('$n son(s) favori(s) TikTok ajouté(s) : noms tout de suite, images et audio en arrière-plan', '$n TikTok favorite sound(s) added: names now, images and audio in the background'));
+    }
+  }
   final social = entries.where((e) => e.platform != SocialPlatform.other).toList();
   if (!context.mounted) return;
+  if (social.isEmpty && sounds > 0) return;
   if (social.isEmpty) {
     showSnack(context, context.tr('Aucun lien TikTok ou Instagram trouvé dans ce fichier', 'No TikTok or Instagram link found in this file'));
     return;

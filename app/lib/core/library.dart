@@ -479,7 +479,7 @@ class Library extends ChangeNotifier {
 
   /// Ajoute ou met à jour des sons en ligne (favoris TikTok), avec leur image.
   /// Retourne les identifiants des titres, dans l'ordre.
-  Future<List<int>> addCloudSounds(List<TikTokSound> sounds, {required int accountId, Future<List<int>?> Function(String url)? fetchBytes}) async {
+  Future<List<int>> addCloudSounds(List<TikTokSound> sounds, {int? accountId, Future<List<int>?> Function(String url)? fetchBytes}) async {
     final ids = <int>[];
     for (final (i, s) in sounds.indexed) {
       var id = db.cloudTrackId('tiktok', s.id);
@@ -512,6 +512,34 @@ class Library extends ChangeNotifier {
     }
     reload();
     return ids;
+  }
+
+  /// Complète un son en ligne relu sur sa page : lien audio, et nom, auteur,
+  /// image et durée s'ils manquaient (sons venus d'un export).
+  Future<void> completeCloudSound(int id, TikTokSound s, {Future<List<int>?> Function(String url)? fetchBytes}) async {
+    final c = _cloud[id];
+    final t = db.trackById(id);
+    if (c == null || t == null) return;
+    db.upsertCloud(id, platform: c.platform, remoteId: c.remoteId, url: s.playUrl, pageUrl: c.pageUrl, accountId: c.accountId, position: c.position);
+    final placeholder = t.artist.isEmpty || t.artist == 'TikTok';
+    if (placeholder && s.title.isNotEmpty) {
+      db.updateTrackInfo(id, title: s.title, artist: s.author, album: s.album.isNotEmpty ? s.album : 'TikTok', genre: 'TikTok');
+    }
+    if (t.durationMs == 0 && s.duration > Duration.zero) {
+      db.raw.execute('UPDATE tracks SET duration_ms = ? WHERE id = ?', [s.duration.inMilliseconds, id]);
+    }
+    if (t.artwork == null && s.cover != null && fetchBytes != null) {
+      try {
+        final bytes = await fetchBytes(s.cover!);
+        if (bytes != null && bytes.isNotEmpty) {
+          final name = '${sha1.convert(bytes)}.jpg';
+          final out = File(p.join(paths.artworkDir.path, name));
+          if (!out.existsSync()) out.writeAsBytesSync(bytes);
+          db.setTrackArtwork(id, name);
+        }
+      } catch (_) {}
+    }
+    reload();
   }
 
   /// Retire les sons en ligne (non téléchargés) qui ne sont plus en favori.

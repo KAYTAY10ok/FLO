@@ -77,17 +77,27 @@ class AudioDownloader {
     await _run_(executable, ['-U']);
   }
 
-  List<String> get _common => [
+  List<String> _common({bool cookies = true}) => [
         '--no-playlist',
         '--no-warnings',
         '-f',
         'ba[ext=m4a]/ba/b',
-        if (cookiesBrowser.isNotEmpty) ...['--cookies-from-browser', cookiesBrowser],
+        if (cookies && cookiesBrowser.isNotEmpty) ...['--cookies-from-browser', cookiesBrowser],
       ];
+
+  /// Lance yt-dlp ; si les cookies du navigateur sont illisibles (Chrome les
+  /// verrouille souvent), recommence sans eux.
+  Future<(int, String, String)> _yt(List<String> args) async {
+    var res = await _run_(executable, [..._common(), ...args]);
+    if (res.$1 != 0 && cookiesBrowser.isNotEmpty && res.$3.toLowerCase().contains('cookie')) {
+      res = await _run_(executable, [..._common(cookies: false), ...args]);
+    }
+    return res;
+  }
 
   /// Titre, artiste, durée et taille estimée, sans rien télécharger.
   Future<MediaProbe> probe(String url) async {
-    final (code, out, err) = await _run_(executable, [..._common, '-j', url]);
+    final (code, out, err) = await _yt(['-j', url]);
     if (code != 0) throw DownloadException(_reason(err));
     final json = jsonDecode(out.trim().split('\n').last) as Map<String, dynamic>;
     final size = (json['filesize'] ?? json['filesize_approx']) as num?;
@@ -104,8 +114,7 @@ class AudioDownloader {
   /// Télécharge le son de [url] dans [dir] et retourne le chemin du fichier.
   Future<String> download(String url, String dir) async {
     Directory(dir).createSync(recursive: true);
-    final (code, out, err) = await _run_(executable, [
-      ..._common,
+    final (code, out, err) = await _yt([
       // Miniature à côté du fichier (pochette lue par FLŌ) ; pas besoin de ffmpeg.
       '--write-thumbnail',
       '--no-overwrites',
@@ -126,6 +135,7 @@ class AudioDownloader {
     final msg = line.replaceFirst(RegExp(r'^ERROR:\s*(\[[^\]]+\]\s*)?'), '').trim();
     if (msg.contains('Private') || msg.contains('private') || msg.contains('login')) return 'Vidéo privée : choisis ton navigateur connecté dans Réglages';
     if (msg.contains('unavailable') || msg.contains('removed') || msg.contains('404')) return 'Vidéo supprimée ou indisponible';
+    if (msg.contains('Sign in to confirm') || msg.contains('bot')) return 'YouTube demande une connexion : choisis ton navigateur connecté dans Réglages';
     return msg.isEmpty ? 'Erreur inconnue' : (msg.length > 140 ? '${msg.substring(0, 140)}…' : msg);
   }
 }

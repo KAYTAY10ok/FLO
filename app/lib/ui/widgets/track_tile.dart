@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import '../../core/accounts_service.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../analysis/analysis_service.dart';
@@ -84,7 +86,12 @@ class TrackTile extends StatelessWidget {
             if (!available) ...[
               Icon(Icons.link_off_rounded, size: 14, color: scheme.error),
               const SizedBox(width: 4),
-            ] else if (track.favorite) ...[
+            ] else if (library.isCloud(track)) ...[
+              // Son en ligne (pas encore téléchargé) ; téléchargement en cours.
+              _CloudBadge(trackId: track.id),
+              const SizedBox(width: 4),
+            ],
+            if (available && track.favorite) ...[
               Icon(Icons.favorite_rounded, size: 13, color: scheme.primary),
               const SizedBox(width: 4),
             ],
@@ -99,15 +106,13 @@ class TrackTile extends StatelessWidget {
             Row(mainAxisSize: MainAxisSize.min, children: [
               if (track.durationMs > 0)
                 Text(formatDuration(track.duration), style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
-              // Sur iPhone : appui long pour le menu, l'écran reste épuré.
-              if (isDesktopLayout(context))
-                IconButton(
-                  tooltip: context.tr('Plus d\'options', 'More options'),
-                  icon: const Icon(Icons.more_horiz_rounded),
-                  onPressed: () => showTrackMenu(context, track, playlistId: playlistId, playlistIndex: index),
-                )
-              else
-                const SizedBox(width: 12),
+              // « … » toujours visible (aussi sur iPhone) : menu du titre.
+              IconButton(
+                tooltip: context.tr('Plus d\'options', 'More options'),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.more_horiz_rounded),
+                onPressed: () => showTrackMenu(context, track, playlistId: playlistId, playlistIndex: index),
+              ),
             ]),
       ),
     );
@@ -119,7 +124,18 @@ Future<void> showTrackMenu(BuildContext context, Track track, {Offset? position,
   final player = context.read<PlayerController>();
   final library = context.read<Library>();
   final fresh = library.byId(track.id) ?? track;
+  final cloud = library.isCloud(fresh);
   final actions = <(IconData, String, VoidCallback)>[
+    // Son en ligne : télécharger pour l'écoute hors ligne, en premier.
+    if (cloud)
+      (Icons.download_for_offline_rounded, context.tr('Télécharger (hors ligne)', 'Download (offline)'), () {
+        context.read<AccountsService>().downloadSounds([fresh]);
+        showSnack(context, context.tr('Téléchargement de « ${fresh.title} »…', 'Downloading “${fresh.title}”…'));
+      }),
+    if (cloud && library.cloudOf(fresh.id)?.pageUrl != null)
+      (Icons.open_in_new_rounded, context.tr('Ouvrir dans TikTok', 'Open in TikTok'), () {
+        launchUrl(Uri.parse(library.cloudOf(fresh.id)!.pageUrl!), mode: LaunchMode.externalApplication);
+      }),
     (Icons.playlist_play_rounded, context.tr('Lire ensuite', 'Play next'), () {
       player.playNext([fresh]);
       showSnack(context, context.tr('Lu ensuite', 'Playing next'));
@@ -151,7 +167,7 @@ Future<void> showTrackMenu(BuildContext context, Track track, {Offset? position,
     (Icons.ios_share_rounded, context.tr('Partager', 'Share'), () => shareTracks(context, [fresh])),
     (Icons.info_outline_rounded, context.tr('Informations et modifier', 'Info and edit'), () => showTrackInfo(context, fresh)),
     (Icons.playlist_remove_rounded, context.tr('Retirer de la bibliothèque', 'Remove from library'), () => confirmRemove(context, [fresh])),
-    (Icons.delete_forever_rounded, context.tr('Supprimer le fichier', 'Delete file'), () => confirmDeleteFiles(context, [fresh])),
+    if (!cloud) (Icons.delete_forever_rounded, context.tr('Supprimer le fichier', 'Delete file'), () => confirmDeleteFiles(context, [fresh])),
   ];
 
   if (position != null) {
@@ -470,4 +486,23 @@ Future<void> confirmDeleteFiles(BuildContext context, List<Track> tracks) async 
         ? context.tr('${formatBytes(size)} libérés', '${formatBytes(size)} freed')
         : context.tr('${failures.length} fichier(s) non supprimé(s) : ${failures.first}', '${failures.length} file(s) not deleted: ${failures.first}'),
   );
+}
+
+/// Petit nuage : son en ligne ; roue : téléchargement en cours ; alerte : échec.
+class _CloudBadge extends StatelessWidget {
+  const _CloudBadge({required this.trackId});
+  final int trackId;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.select<AccountsService, String?>((a) => a.cloudDownloads[trackId]);
+    final scheme = Theme.of(context).colorScheme;
+    if (state == 'queued' || state == 'running') {
+      return SizedBox.square(dimension: 12, child: CircularProgressIndicator(strokeWidth: 1.6, color: scheme.primary));
+    }
+    if (state != null && state.startsWith('failed:')) {
+      return Tooltip(message: state.substring(7), child: Icon(Icons.error_outline_rounded, size: 14, color: scheme.error));
+    }
+    return Icon(Icons.cloud_outlined, size: 14, color: scheme.onSurfaceVariant);
+  }
 }
