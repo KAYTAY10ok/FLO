@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -13,6 +12,7 @@ import '../i18n.dart';
 import '../navigation.dart';
 import '../widgets/common.dart';
 import 'add_screen.dart';
+import 'tiktok_login_screen.dart';
 
 /// Icône Compte (barre du haut) : avatar du premier compte, sinon icône.
 class AccountButton extends StatelessWidget {
@@ -104,7 +104,12 @@ class _AccountTile extends StatelessWidget {
       title: Text(a.name),
       subtitle: Text([
         isYouTube ? 'YouTube' : 'TikTok',
-        context.tr('${service.favoritesOf(a)} favori(s)', '${service.favoritesOf(a)} favorite(s)'),
+        if (syncing && service.syncProgress[a.id] != null)
+          context.tr('récupération… ${service.syncProgress[a.id]} son(s)', 'fetching… ${service.syncProgress[a.id]} sound(s)')
+        else if (isYouTube)
+          context.tr('${service.favoritesOf(a)} favori(s)', '${service.favoritesOf(a)} favorite(s)')
+        else
+          context.tr('${service.favoritesOf(a)} son(s) favori(s)', '${service.favoritesOf(a)} favorite sound(s)'),
         if (a.syncedAt != null) context.tr('mis à jour ${MaterialLocalizations.of(context).formatShortDate(a.syncedAt!)}', 'updated ${MaterialLocalizations.of(context).formatShortDate(a.syncedAt!)}'),
       ].join(' · ')),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -112,9 +117,9 @@ class _AccountTile extends StatelessWidget {
           const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
         else
           IconButton(
-            tooltip: isYouTube ? context.tr('Actualiser', 'Refresh') : context.tr('Importer un nouvel export', 'Import a new export'),
+            tooltip: context.tr('Actualiser', 'Refresh'),
             icon: const Icon(Icons.sync_rounded),
-            onPressed: () => isYouTube ? service.sync(a) : _reimportTikTok(context, a),
+            onPressed: () => service.sync(a),
           ),
         IconButton(
           tooltip: context.tr('Déconnecter', 'Disconnect'),
@@ -124,8 +129,8 @@ class _AccountTile extends StatelessWidget {
               context: context,
               builder: (d) => AlertDialog(
                 title: Text(context.tr('Déconnecter ${a.name} ?', 'Disconnect ${a.name}?')),
-                content: Text(context.tr('Ses favoris pas encore ajoutés disparaissent de la liste. La musique déjà ajoutée reste dans FLŌ.',
-                    'Its favorites not yet added leave the list. Music already added stays in FLŌ.')),
+                content: Text(context.tr('Ses favoris en ligne disparaissent de FLŌ. Les sons et la musique déjà téléchargés restent.',
+                    'Its online favorites leave FLŌ. Sounds and music already downloaded stay.')),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(d, false), child: Text(context.tr('Annuler', 'Cancel'))),
                   FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(context.tr('Déconnecter', 'Disconnect'))),
@@ -139,19 +144,9 @@ class _AccountTile extends StatelessWidget {
       onTap: () => pushPage(context, AddScreen(accountId: a.id)),
     );
   }
-
-  Future<void> _reimportTikTok(BuildContext context, Account a) async {
-    final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['zip', 'json', 'txt']);
-    final path = files.firstOrNull?.path;
-    if (path == null || !context.mounted) return;
-    final service = context.read<AccountsService>();
-    // Nouvel export du même compte : on remplace l'ancien enregistrement.
-    service.removeAccount(a);
-    await service.addTikTokFromExport(a.name, path);
-  }
 }
 
-/// Ajout d'un compte : YouTube (connexion Google) ou TikTok (export de données).
+/// Ajout d'un compte : YouTube (connexion Google) ou TikTok (connexion dans l'app).
 Future<void> addAccount(BuildContext context) async {
   final choice = await showModalBottomSheet<String>(
     context: context,
@@ -167,7 +162,7 @@ Future<void> addAccount(BuildContext context) async {
         ListTile(
           leading: const CircleAvatar(child: Icon(Icons.music_video_rounded)),
           title: const Text('TikTok'),
-          subtitle: Text(context.tr('Tes favoris, vidéos aimées et sons, depuis ton export TikTok', 'Your favorites, liked videos and sounds, from your TikTok export')),
+          subtitle: Text(context.tr('Connecte-toi : tes sons favoris à écouter en ligne ou hors ligne', 'Sign in: your favorite sounds to play online or offline')),
           onTap: () => Navigator.pop(sheet, 'tiktok'),
         ),
         const SizedBox(height: 8),
@@ -199,56 +194,23 @@ Future<void> _connectYouTube(BuildContext context) async {
 }
 
 Future<void> _connectTikTok(BuildContext context) async {
-  final name = TextEditingController();
-  int? limit = 100;
-  final go = await showDialog<bool>(
-    context: context,
-    builder: (d) => StatefulBuilder(
-      builder: (d, setState) => AlertDialog(
-        title: Text(context.tr('Connecter TikTok', 'Connect TikTok')),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            TextField(controller: name, decoration: InputDecoration(labelText: context.tr('Ton pseudo TikTok', 'Your TikTok username'), prefixText: '@')),
-            const SizedBox(height: 16),
-            Text(context.tr(
-                'TikTok ne permet à aucune app de lire tes favoris directement. Une fois pour toutes :\n'
-                    '1. TikTok › Profil › ☰ › Paramètres et confidentialité › Compte › Télécharger tes données, format JSON.\n'
-                    '2. Quand le fichier est prêt, télécharge-le.\n'
-                    '3. Choisis-le à l\'étape suivante.\n'
-                    'Refais-le de temps en temps (icône ↻ du compte) pour les nouveaux favoris.',
-                'TikTok lets no app read your favorites directly. Once:\n'
-                    '1. TikTok › Profile › ☰ › Settings and privacy › Account › Download your data, JSON format.\n'
-                    '2. When the file is ready, download it.\n'
-                    '3. Pick it in the next step.\n'
-                    'Redo it now and then (↻ on the account) for new favorites.')),
-            const SizedBox(height: 12),
-            Text(context.tr('Favoris à proposer (les plus récents) :', 'Favorites to suggest (most recent):')),
-            Wrap(spacing: 8, children: [
-              for (final n in const [50, 100, 200, 500, 0])
-                ChoiceChip(label: Text(n == 0 ? context.tr('Tous', 'All') : '$n'), selected: (limit ?? 0) == n, onSelected: (_) => setState(() => limit = n == 0 ? null : n)),
-            ]),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(context.tr('Annuler', 'Cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(context.tr('Choisir l\'export', 'Pick the export'))),
-        ],
-      ),
-    ),
-  );
-  if (go != true || !context.mounted) return;
-  final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['zip', 'json', 'txt']);
-  final path = files.firstOrNull?.path;
-  if (path == null || !context.mounted) return;
   final service = context.read<AccountsService>();
+  if (service.tiktok == null) {
+    showSnack(context, context.tr('TikTok demande WebView2 (Windows) : installe « Microsoft Edge WebView2 Runtime ».', 'TikTok needs WebView2 (Windows): install “Microsoft Edge WebView2 Runtime”.'));
+    return;
+  }
+  final session = await TikTokLoginScreen.open(context);
+  if (session == null || !context.mounted) return;
+  // Tout se fait en arrière-plan ; on montre directement les sons qui arrivent.
+  showSnack(context, context.tr('Connecté ! Récupération de tes sons favoris…', 'Connected! Fetching your favorite sounds…'));
   try {
-    final a = await service.addTikTokFromExport(name.text.replaceFirst('@', ''), path, limit: limit);
-    if (context.mounted) {
-      showSnack(context, context.tr('@${a.name} connecté : ${service.favoritesOf(a)} favori(s) proposés', '@${a.name} connected: ${service.favoritesOf(a)} favorite(s) suggested'));
-      pushPage(context, AddScreen(accountId: a.id));
-    }
+    final a = await service.connectTikTok(session);
+    if (!context.mounted) return;
+    final n = service.favoritesOf(a);
+    showSnack(context, context.tr('${a.name} : $n son(s) favori(s) prêts à écouter', '${a.name}: $n favorite sound(s) ready to play'));
+    pushPage(context, AddScreen(accountId: a.id));
   } catch (e) {
-    if (context.mounted) showSnack(context, context.tr('Export illisible : $e', 'Unreadable export: $e'));
+    if (context.mounted) showSnack(context, context.tr('TikTok : $e', 'TikTok: $e'));
   }
 }
 

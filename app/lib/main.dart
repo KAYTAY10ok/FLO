@@ -14,6 +14,7 @@ import 'core/paths.dart';
 import 'core/settings.dart';
 import 'platform/google_sign_in.dart';
 import 'platform/system_media.dart';
+import 'platform/tiktok_web.dart';
 import 'platform/tray_service.dart';
 import 'platform/window_service.dart';
 import 'player/deck.dart';
@@ -48,12 +49,15 @@ Future<void> main() async {
   unawaited(TrayService.attach(player, tr: (fr, en) => english ? en : fr));
 
   // Comptes YouTube / TikTok et téléchargements (yt-dlp sur ordinateur seulement).
+  // TikTok : connexion dans l'app, vue web cachée (WebView2 sur Windows, WebKit sur iPhone).
+  final tiktokReady = await TikTokWeb.init(p.join(paths.support.path, 'webview'));
   final accounts = AccountsService(
     library: library,
     settings: settings,
     downloader: AudioDownloader.supported ? AudioDownloader(toolsDir: p.join(paths.support.path, 'tools'), cookiesBrowser: settings.cookiesBrowser) : null,
     signIn: () => GoogleSignIn.signIn(settings),
     youtubeClient: () => GoogleSignIn.clientFor(settings),
+    tiktok: tiktokReady ? TikTokWeb.instance : null,
   );
 
   runApp(MultiProvider(

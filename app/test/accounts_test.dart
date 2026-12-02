@@ -8,6 +8,7 @@ import 'package:flo/core/library.dart';
 import 'package:flo/core/paths.dart';
 import 'package:flo/core/settings.dart';
 import 'package:flo/core/smart_import.dart';
+import 'package:flo/core/tiktok.dart';
 import 'package:flo/core/youtube.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -43,6 +44,40 @@ Future<(int, String)> fakeGoogle(String method, Uri uri, {Map<String, String>? h
 }
 
 YouTubeClient client() => YouTubeClient(const GoogleOAuthConfig(clientId: 'id.apps.googleusercontent.com', clientSecret: 's', redirectUri: 'http://127.0.0.1:5000'), http: fakeGoogle);
+
+/// Faux site TikTok : profil et sons favoris (comme lus dans la vue web cachée).
+class FakeTikTok implements TikTokBridge {
+  List<TikTokSound> sounds = [
+    for (var i = 0; i < 4; i++)
+      TikTokSound(
+        id: '7000$i',
+        title: i == 1 ? 'Nuit Bleue (Slowed)' : 'Son $i',
+        author: 'créateur$i',
+        duration: const Duration(seconds: 30),
+        playUrl: 'https://sf16.tiktokcdn.com/obj/son$i.mp3',
+        cover: 'https://p16.tiktokcdn.com/avatar$i.jpeg',
+      ),
+  ];
+  final sessions = <String>[];
+
+  @override
+  Future<TikTokProfile> profile(String session) async {
+    sessions.add(session);
+    if (session == 'expiree') throw TikTokException('Session TikTok expirée', sessionExpired: true);
+    return const TikTokProfile(uniqueId: 'gab', nickname: 'Gab', avatar: 'https://p16/gab.jpeg');
+  }
+
+  @override
+  Future<List<TikTokSound>> favoriteSounds(String session, TikTokProfile who, {int? max, void Function(int count)? progress}) async {
+    sessions.add(session);
+    progress?.call(sounds.length);
+    return sounds;
+  }
+
+  @override
+  Future<TikTokSound?> soundFromLink(String session, String url) async =>
+      const TikTokSound(id: '9999', title: 'Lien partagé', author: 'ami', playUrl: 'https://sf16.tiktokcdn.com/obj/lien.mp3');
+}
 
 void main() {
   setUp(requests.clear);
@@ -90,6 +125,7 @@ void main() {
     late Directory root;
     late Library library;
     late Settings settings;
+    late FakeTikTok tiktok;
     final calls = <List<String>>[];
 
     /// Faux yt-dlp : -j renvoie les infos ; sinon « télécharge » un fichier.
@@ -110,6 +146,7 @@ void main() {
 
     setUp(() async {
       calls.clear();
+      tiktok = FakeTikTok();
       SharedPreferences.setMockInitialValues({});
       settings = await Settings.load();
       root = Directory.systemTemp.createTempSync('flo_accounts');
@@ -126,6 +163,12 @@ void main() {
           signIn: () async => (client(), await client().exchangeCode('bon-code', 'v')),
           youtubeClient: client,
           previewGet: (uri) async => (404, '', null),
+          tiktok: tiktok,
+          fetchBytes: (url) async => utf8.encode(url),
+          downloadFile: (url, dest) async {
+            if (url.contains('casse')) throw const HttpException('HTTP 403');
+            File(dest).writeAsStringSync('mp3 $url');
+          },
         );
 
     test('connexion YouTube : compte créé, favoris proposés avec nom et image', () async {
@@ -139,23 +182,95 @@ void main() {
       expect(s.favoritesOf(a), 3);
     });
 
-    test('compte TikTok depuis l\'export : N favoris les plus récents', () async {
-      final export = File('${root.path}/export.json')
-        ..writeAsStringSync(jsonEncode({
-          'Activity': {
-            'Favorite Videos': {
-              'FavoriteVideoList': [
-                for (var i = 0; i < 5; i++) {'Date': '2026-11-0${i + 1} 10:00:00', 'Link': 'https://www.tiktokv.com/share/video/${7000000000 + i}/'},
-              ],
-            },
-          },
-        }));
+    test('TikTok : connexion dans l\'app, sons favoris en ligne avec image', () async {
       final s = service();
-      final a = await s.addTikTokFromExport('gab', export.path, limit: 3);
-      expect(a.platform, SocialPlatform.tiktok);
-      final sug = s.suggestions(accountId: a.id);
-      expect(sug.length, 3);
-      expect(sug.first.url, contains('7000000004'), reason: 'le plus récent d\'abord');
+      final a = await s.connectTikTok('cookies-gab');
+      expect(a.name, '@gab');
+      expect(a.avatar, 'https://p16/gab.jpeg');
+      final sounds = s.soundsOf(a);
+      expect(sounds.map((t) => t.title), ['Son 0', 'Nuit Bleue (Slowed)', 'Son 2', 'Son 3'], reason: 'ordre des favoris');
+      expect(sounds.first.artist, 'créateur0');
+      expect(sounds.every(library.isCloud), isTrue);
+      expect(sounds.every((t) => t.artwork != null), isTrue, reason: 'photo de l\'auteur du son');
+      expect(library.playable(sounds.first), 'https://sf16.tiktokcdn.com/obj/son0.mp3');
+      expect(library.missingFiles(), isEmpty, reason: 'un son en ligne n\'est pas un fichier manquant');
+      expect(library.playlists.single.name, 'Favoris TikTok · @gab');
+      expect(library.playlists.single.trackIds, sounds.map((t) => t.id).toList());
+      expect(s.favoritesOf(a), 4);
+      // La session est gardée pour les synchronisations suivantes.
+      await s.sync(a);
+      expect(tiktok.sessions.last, 'cookies-gab');
+    });
+
+    test('TikTok : resynchronisation (son retiré des favoris) et même compte reconnecté', () async {
+      final s = service();
+      final a = await s.connectTikTok('c1');
+      tiktok.sounds = [tiktok.sounds[2], tiktok.sounds[0]];
+      await s.sync(s.accounts.single);
+      expect(s.soundsOf(a).map((t) => t.title), ['Son 2', 'Son 0']);
+      expect(library.tracks.length, 2);
+      await s.connectTikTok('c2');
+      expect(s.accounts.length, 1, reason: 'même compte : pas de doublon');
+      expect(tiktok.sessions.last, 'c2');
+    });
+
+    test('TikTok : hors ligne (N sons), même titre gardé, limite d\'espace respectée', () async {
+      final s = service();
+      final a = await s.connectTikTok('c');
+      final sounds = s.soundsOf(a);
+      final ids = sounds.map((t) => t.id).toList();
+      library.toggleFavorite(sounds.first);
+      expect(s.estimateBytes(sounds.take(2)), 2 * (30 * 16000 + 32000));
+      s.downloadSounds(sounds.take(2));
+      await pumpEventQueue(times: 50);
+      while (s.cloudQueued > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      final after = s.soundsOf(a);
+      expect(after.map((t) => t.id), ids, reason: 'mêmes titres (favoris, playlists)');
+      expect(library.isCloud(after[0]), isFalse);
+      expect(library.isCloud(after[1]), isFalse);
+      expect(library.isCloud(after[2]), isTrue);
+      expect(after[0].favorite, isTrue);
+      expect(after[0].ownedCopy, isTrue);
+      expect(File(library.playable(after[0])).readAsStringSync(), contains('son0.mp3'));
+      expect(library.playable(after[0]), endsWith('[tiktok-70000].mp3'));
+
+      // Limite d'espace : la file s'arrête.
+      settings.storageLimitGb = 1;
+      library.db.raw.execute('UPDATE tracks SET file_size = ? WHERE id = ?', [1073741824, after[0].id]);
+      library.reload();
+      s.downloadSounds(after.skip(2));
+      await pumpEventQueue(times: 50);
+      while (s.cloudQueued > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(s.cloudDownloads[after[2].id], startsWith('failed:Limite'));
+      expect(s.cloudDownloads.containsKey(after[3].id), isFalse, reason: 'file arrêtée');
+      expect(s.lastError, startsWith('Limite'));
+    });
+
+    test('TikTok : déconnexion, sons en ligne retirés, sons téléchargés gardés ; lien partagé ajouté en tête', () async {
+      final s = service();
+      final a = await s.connectTikTok('c');
+      final added = await s.addTikTokLink(a, 'https://www.tiktok.com/music/lien-9999');
+      expect(added!.title, 'Lien partagé');
+      expect(s.soundsOf(a).first.id, added.id);
+      expect(library.playlists.single.trackIds.first, added.id);
+      s.downloadSounds([s.soundsOf(a)[1]]);
+      await pumpEventQueue(times: 50);
+      while (s.cloudQueued > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      s.removeAccount(a);
+      expect(s.accounts, isEmpty);
+      expect(library.tracks.length, 1);
+      expect(library.isCloud(library.tracks.single), isFalse);
+    });
+
+    test('TikTok : session expirée, erreur claire', () async {
+      final s = service();
+      expect(() => s.connectTikTok('expiree'), throwsA(isA<TikTokException>()));
     });
 
     test('ajouter : téléchargé, importé, pochette lue, favori trouvé ; copie vers iCloud', () async {

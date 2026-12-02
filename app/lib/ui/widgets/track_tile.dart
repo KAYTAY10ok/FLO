@@ -40,7 +40,7 @@ class TrackTile extends StatelessWidget {
     final isCurrent = context.select<PlayerController, bool>((p) => p.current?.id == track.id);
     final scheme = Theme.of(context).colorScheme;
     final library = context.read<Library>();
-    final available = library.fileExists(track);
+    final available = library.isCloud(track) || library.fileExists(track);
     final variants = library.variantsOf(track.id).length;
     final subtitle = [
       if (track.displayArtist.isNotEmpty) track.displayArtist,
@@ -306,8 +306,12 @@ Future<void> showTrackInfo(BuildContext context, Track t) async {
               _info(context, context.tr('Écoutes', 'Plays'), '${t.playCount}'),
               _info(context, context.tr('Ajouté le', 'Added'), MaterialLocalizations.of(context).formatMediumDate(t.addedAt)),
               _info(context, context.tr('Disponibilité', 'Availability'),
-                  library.fileExists(t) ? context.tr('Local', 'Local') : context.tr('Fichier introuvable', 'File missing')),
-              _info(context, context.tr('Emplacement', 'Location'), library.paths.resolve(t.path)),
+                  library.isCloud(t)
+                      ? context.tr('En ligne (TikTok)', 'Online (TikTok)')
+                      : library.fileExists(t)
+                          ? context.tr('Local', 'Local')
+                          : context.tr('Fichier introuvable', 'File missing')),
+              _info(context, context.tr('Emplacement', 'Location'), library.isCloud(t) ? (library.cloudOf(t.id)?.pageUrl ?? '') : library.paths.resolve(t.path)),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(context.tr('Exclure d\'AutoRemix', 'Exclude from AutoRemix')),
@@ -404,6 +408,12 @@ Future<void> shareTracks(BuildContext context, List<Track> tracks, {Rect? origin
           if (library.fileExists(t)) XFile(library.paths.resolve(t.path)),
       ];
       if (files.isEmpty) {
+        // Sons en ligne : on partage le lien TikTok du son.
+        final links = [for (final t in tracks) ?library.cloudOf(t.id)?.pageUrl];
+        if (links.isNotEmpty) {
+          await SharePlus.instance.share(ShareParams(text: [text, ...links].join('\n'), sharePositionOrigin: where));
+          return;
+        }
         if (context.mounted) showSnack(context, context.tr('Fichier introuvable', 'File not found'));
         return;
       }

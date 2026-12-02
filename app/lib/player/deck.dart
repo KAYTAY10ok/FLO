@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:media_kit/media_kit.dart';
 
+import '../core/web_agent.dart';
+
 /// Une « platine » : un lecteur audio indépendant. Le contrôleur en utilise
 /// deux pour superposer les pistes pendant un fondu AutoRemix.
 ///
@@ -41,7 +43,12 @@ class MediaKitDeck implements Deck {
 
   @override
   Future<void> open(String path, {bool play = false}) async {
-    await _player.open(Media(path), play: play);
+    // Sons en ligne (TikTok) : le CDN attend la page d'origine.
+    final remote = path.startsWith('http');
+    await _player.open(
+      Media(path, httpHeaders: remote ? const {'Referer': 'https://www.tiktok.com/', 'User-Agent': desktopUserAgent} : null),
+      play: play,
+    );
     if (_filters.isNotEmpty) await setFilters(_filters);
   }
 

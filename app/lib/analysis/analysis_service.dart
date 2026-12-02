@@ -127,7 +127,8 @@ class AnalysisService extends ChangeNotifier {
   }
 
   Future<void> _analyze(Track t) async {
-    final source = library.paths.resolve(t.path);
+    final source = library.playable(t);
+    if (source.isEmpty) return;
     final temp = p.join(library.paths.support.path, 'analysis-${t.id}.wav');
     TrackAnalysis? result;
     try {

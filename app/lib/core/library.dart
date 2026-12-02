@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
@@ -14,6 +15,7 @@ import 'link_preview.dart';
 import 'smart_import.dart';
 import 'smart_rules.dart';
 import 'storage.dart';
+import 'tiktok.dart';
 
 /// Progression d'une tâche d'import (ImportJob du cahier).
 class ImportProgress {
@@ -42,6 +44,7 @@ class Library extends ChangeNotifier {
   final Settings settings;
 
   Map<int, Track> _byId = {};
+  Map<int, CloudSource> _cloud = {};
   List<Track> _visible = [];
   List<Album>? _albums;
   List<Artist>? _artists;
@@ -65,6 +68,7 @@ class Library extends ChangeNotifier {
     db.purgeTrash();
     final all = db.allTracks();
     _byId = {for (final t in all) t.id: t};
+    _cloud = db.cloudSources();
     _visible = all.where((t) => t.variantOf == null).toList();
     _albums = null;
     _artists = null;
@@ -451,9 +455,89 @@ class Library extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool fileExists(Track t) => File(paths.resolve(t.path)).existsSync();
+  bool fileExists(Track t) => !isCloud(t) && File(paths.resolve(t.path)).existsSync();
 
-  List<Track> missingFiles() => _byId.values.where((t) => !fileExists(t)).toList();
+  List<Track> missingFiles() => _byId.values.where((t) => !isCloud(t) && !fileExists(t)).toList();
+
+  // ------------------------------------------------------------ Sons en ligne
+
+  static const cloudPrefix = 'cloud:';
+
+  /// Vrai si le titre s'écoute en ligne (pas encore téléchargé).
+  bool isCloud(Track t) => t.path.startsWith(cloudPrefix);
+
+  CloudSource? cloudOf(int trackId) => _cloud[trackId];
+
+  /// Ce que le lecteur ouvre : fichier local, ou lien audio en ligne.
+  String playable(Track t) => isCloud(t) ? (_cloud[t.id]?.url ?? '') : paths.resolve(t.path);
+
+  /// Sons en ligne d'un compte, dans l'ordre des favoris.
+  List<Track> cloudTracksOf(int accountId) {
+    final src = _cloud.values.where((c) => c.accountId == accountId).toList()..sort((a, b) => a.position.compareTo(b.position));
+    return [for (final c in src) ?_byId[c.trackId]];
+  }
+
+  /// Ajoute ou met à jour des sons en ligne (favoris TikTok), avec leur image.
+  /// Retourne les identifiants des titres, dans l'ordre.
+  Future<List<int>> addCloudSounds(List<TikTokSound> sounds, {required int accountId, Future<List<int>?> Function(String url)? fetchBytes}) async {
+    final ids = <int>[];
+    for (final (i, s) in sounds.indexed) {
+      var id = db.cloudTrackId('tiktok', s.id);
+      id ??= db.insertTrack(
+        path: '${cloudPrefix}tiktok:${s.id}',
+        title: s.title,
+        artist: s.author,
+        album: s.album.isNotEmpty ? s.album : 'TikTok',
+        genre: 'TikTok',
+        durationMs: s.duration.inMilliseconds,
+        format: 'en ligne',
+        addedAt: DateTime.now().subtract(Duration(seconds: i)),
+      );
+      db.upsertCloud(id, platform: 'tiktok', remoteId: s.id, url: s.playUrl, pageUrl: s.pageUrl, accountId: accountId, position: i);
+      ids.add(id);
+      final existing = db.trackById(id);
+      if (existing?.artwork == null && s.cover != null && fetchBytes != null) {
+        try {
+          final bytes = await fetchBytes(s.cover!);
+          if (bytes != null && bytes.isNotEmpty) {
+            final name = '${sha1.convert(bytes)}.jpg';
+            final out = File(p.join(paths.artworkDir.path, name));
+            if (!out.existsSync()) out.writeAsBytesSync(bytes);
+            db.setTrackArtwork(id, name);
+          }
+        } catch (e) {
+          debugPrint('Image du son ${s.id} : $e');
+        }
+      }
+    }
+    reload();
+    return ids;
+  }
+
+  /// Retire les sons en ligne (non téléchargés) qui ne sont plus en favori.
+  void pruneCloud(int accountId, Set<int> keep) {
+    for (final c in _cloud.values.where((c) => c.accountId == accountId && !keep.contains(c.trackId))) {
+      final t = _byId[c.trackId];
+      if (t != null && isCloud(t)) db.deleteTrack(t.id);
+    }
+    reload();
+  }
+
+  /// Playlist automatique (ex. « Favoris TikTok · @nom »), créée ou mise à jour.
+  int syncPlaylist(String name, List<int> trackIds) {
+    final existing = _playlists.where((pl) => pl.name == name).firstOrNull;
+    final id = existing?.id ?? db.createPlaylist(name, trackIds: trackIds);
+    if (existing != null) db.setPlaylistTracks(id, trackIds);
+    _refreshPlaylists();
+    return id;
+  }
+
+  /// Le son a été téléchargé : même titre (playlists, favoris gardés), fichier local.
+  void attachDownloadedFile(Track t, String path) {
+    final f = File(path);
+    db.setTrackFile(t.id, path: paths.encode(path), fileSize: f.lengthSync(), format: p.extension(path).replaceFirst('.', '').toLowerCase());
+    reload();
+  }
 
   /// Retire de la bibliothèque. Les copies gérées par FLŌ sont supprimées
   /// seulement si [deleteOwnedCopy] ; les fichiers référencés ne le sont jamais.

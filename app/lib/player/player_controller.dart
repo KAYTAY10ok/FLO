@@ -272,8 +272,12 @@ class PlayerController extends ChangeNotifier {
     final id = queue.current;
     if (id == null) return;
     final track = library.byId(id);
-    if (track == null || !library.fileExists(track)) {
-      lastError = track == null ? 'Titre introuvable' : 'Fichier introuvable : « ${track.title} » a peut-être été déplacé.';
+    if (track == null || library.playable(track).isEmpty || (!library.isCloud(track) && !library.fileExists(track))) {
+      lastError = track == null
+          ? 'Titre introuvable'
+          : library.isCloud(track)
+              ? 'Son en ligne indisponible : « ${track.title} » (actualise le compte TikTok).'
+              : 'Fichier introuvable : « ${track.title} » a peut-être été déplacé.';
       notifyListeners();
       if (settings.skipMissing && _skipDepth < queue.length) {
         _skipDepth++;
@@ -300,7 +304,7 @@ class PlayerController extends ChangeNotifier {
       _active = 1 - _active;
     } else {
       await _idle.stop();
-      await _deck.open(library.paths.resolve(track.path), play: false);
+      await _deck.open(library.playable(track), play: false);
     }
     _preparedId = null;
     _plan = null;
@@ -426,10 +430,10 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _prepare(Track next, TransitionPlan plan) async {
-    if (!library.fileExists(next)) return;
+    if (library.playable(next).isEmpty || (!library.isCloud(next) && !library.fileExists(next))) return;
     _preparing = true;
     try {
-      await _idle.open(library.paths.resolve(next.path), play: false);
+      await _idle.open(library.playable(next), play: false);
       await _idle.setFilters(_filters);
       await _idle.setVolume(0);
       await _idle.setRate(plan.incomingRate);
