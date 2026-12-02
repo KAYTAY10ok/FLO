@@ -98,7 +98,8 @@ jobs:
   ios:
     name: iOS (IPA non signée)
     if: ${{ inputs.platform != 'windows' }}
-    runs-on: ${{ inputs.mac_runner || 'macos-latest' }}
+    # Mac Intel par défaut : les Mac ARM de GitHub sont souvent saturés (job jamais démarré).
+    runs-on: ${{ inputs.mac_runner || 'macos-15-intel' }}
     defaults:
       run:
         working-directory: app
