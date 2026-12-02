@@ -169,6 +169,7 @@ void _report(BuildContext context, ImportProgress p) {
     context.tr('${p.added} ajouté(s)', '${p.added} added'),
     if (p.skipped > 0) context.tr('${p.skipped} déjà présent(s)', '${p.skipped} already there'),
     if (p.failures.isNotEmpty) context.tr('${p.failures.length} échec(s)', '${p.failures.length} failed'),
+    if (p.linkedFinds > 0) context.tr('${p.linkedFinds} lien(s) « À trouver » retrouvé(s)', '${p.linkedFinds} “To find” link(s) matched'),
   ];
   showSnack(context, parts.join(' · '),
       action: p.failures.isEmpty ? null : context.tr('Détails', 'Details'),

@@ -23,6 +23,9 @@ class ImportProgress {
   int skipped = 0;
   final List<String> failures = [];
   bool cancelled = false;
+
+  /// Liens « À trouver » associés automatiquement par cet import.
+  int linkedFinds = 0;
   bool finished = false;
   double get fraction => total == 0 ? 1 : done / total;
 }
@@ -161,7 +164,24 @@ class Library extends ChangeNotifier {
 
   void renameFind(Find f, String? title) {
     db.renameFind(f.id, title == null || title.trim().isEmpty ? null : title.trim());
+    autoLinkFinds();
     notifyListeners();
+  }
+
+  /// Associe automatiquement les liens « À trouver » dont le titre noté
+  /// correspond à un seul titre de la bibliothèque. Retourne le nombre associé.
+  int autoLinkFinds() {
+    var n = 0;
+    for (final f in db.finds()) {
+      if (f.found) continue;
+      final t = matchFindToTrack(f.title, _visible);
+      if (t != null) {
+        db.linkFind(f.id, t.id);
+        n++;
+      }
+    }
+    if (n > 0) notifyListeners();
+    return n;
   }
 
   void deleteFind(Find f) {
@@ -341,6 +361,7 @@ class Library extends ChangeNotifier {
     progress.finished = true;
     if (progress.added > 0) {
       reload();
+      progress.linkedFinds = autoLinkFinds();
       if (settings.autoGroupDuplicates) {
         for (final g in duplicates().where((g) => g.confidence >= 0.9)) {
           groupDuplicates(g);

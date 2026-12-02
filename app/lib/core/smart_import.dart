@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'duplicates.dart';
+import 'models.dart';
+
 /// Smart Import : liens et exports de données des réseaux sociaux.
 ///
 /// FLŌ ne télécharge jamais l'audio depuis TikTok, Instagram ou YouTube
@@ -163,3 +166,24 @@ void _parseText(String content, void Function(FindEntry) add) {
 /// Recherche du morceau dans Apple Music ou Spotify (ouverture de l'app officielle).
 Uri appleMusicSearch(String term) => Uri.https('music.apple.com', '/search', {'term': term});
 Uri spotifySearch(String term) => Uri.parse('https://open.spotify.com/search/${Uri.encodeComponent(term)}');
+
+/// Associe un lien « À trouver » à un titre de la bibliothèque à partir du
+/// titre noté (« Titre — Artiste », « Artiste - Titre » ou « Titre »).
+/// Retourne null si aucun titre ou plusieurs titres correspondent.
+Track? matchFindToTrack(String? noted, Iterable<Track> tracks) {
+  if (noted == null || noted.trim().isEmpty) return null;
+  final parts = noted.split(RegExp(r'\s+[—–-]\s+')).map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+  // Même titre normalisé ET même type de version (un slowed n'est pas l'original).
+  bool sameTitle(Track t, String x) =>
+      Duplicates.normalizeTitle(t.title) == Duplicates.normalizeTitle(x) && Duplicates.classify(t.title) == Duplicates.classify(x);
+  bool sameArtist(Track t, String x) => Duplicates.normalizeArtist(t.displayArtist) == Duplicates.normalizeArtist(x);
+  Iterable<Track> hits;
+  if (parts.length >= 2) {
+    final a = parts[0], b = parts.sublist(1).join(' - ');
+    hits = tracks.where((t) => (sameTitle(t, a) && sameArtist(t, b)) || (sameTitle(t, b) && sameArtist(t, a)));
+  } else {
+    hits = tracks.where((t) => sameTitle(t, noted));
+  }
+  final list = hits.toList();
+  return list.length == 1 ? list.single : null;
+}

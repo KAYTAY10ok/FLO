@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flo/core/database.dart';
 import 'package:flo/core/library.dart';
+import 'package:flo/core/models.dart';
 import 'package:flo/core/paths.dart';
 import 'package:flo/core/settings.dart';
 import 'package:flo/core/smart_import.dart';
@@ -85,6 +86,37 @@ void main() {
       db.deleteTrack(id);
       expect(db.finds().first.found, isFalse, reason: 'supprimer le titre remet le lien « à trouver »');
       db.dispose();
+    });
+  });
+
+  group('Association automatique des liens « À trouver »', () {
+    Track t(int id, String title, String artist) => Track(id: id, path: '/$id', title: title, artist: artist, addedAt: DateTime(2026));
+    final tracks = [t(1, 'Nuit Bleue', 'Lune Rouge'), t(2, 'Nuit Bleue (Slowed)', 'Lune Rouge'), t(3, 'Ambre', 'Sora'), t(4, 'Ambre', 'Autre')];
+
+    test('« Titre — Artiste » et « Artiste - Titre »', () {
+      expect(matchFindToTrack('Nuit bleue — Lune Rouge', tracks)?.id, 1);
+      expect(matchFindToTrack('Lune Rouge - Nuit Bleue', tracks)?.id, 1);
+      expect(matchFindToTrack('Ambre — Sora', tracks)?.id, 3);
+    });
+
+    test('ambigu ou absent : pas d\'association', () {
+      expect(matchFindToTrack('Ambre', tracks), isNull, reason: 'deux artistes');
+      expect(matchFindToTrack('Inconnu — X', tracks), isNull);
+      expect(matchFindToTrack(null, tracks), isNull);
+      expect(matchFindToTrack('Nuit Bleue (Official Audio)', tracks)?.id, 1, reason: 'le slowed reste une variante distincte');
+    });
+
+    test('à l\'import, les liens notés sont retrouvés', () async {
+      SharedPreferences.setMockInitialValues({});
+      final s = await Settings.load();
+      final root = Directory.systemTemp.createTempSync('flo_link');
+      final lib = Library(FloDatabase.inMemory(), FloPaths.forTest(root), s);
+      lib.addFinds([const FindEntry(url: 'https://vm.tiktok.com/A/', kind: FindKind.shared, title: 'chanson test — Le Groupe')]);
+      final f = File('${root.path}/Le Groupe - Chanson Test.mp3')..writeAsStringSync('x');
+      final p = await lib.importPaths([f.path], mode: ImportMode.reference);
+      expect(p.linkedFinds, 1);
+      expect(lib.finds.single.found, isTrue);
+      root.deleteSync(recursive: true);
     });
   });
 
