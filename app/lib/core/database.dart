@@ -143,6 +143,8 @@ class FloDatabase {
           analyzed_at INTEGER NOT NULL
         );
         ALTER TABLE finds ADD COLUMN external TEXT;
+        ALTER TABLE finds ADD COLUMN caption TEXT;
+        ALTER TABLE finds ADD COLUMN author TEXT;
         PRAGMA user_version = 4;
       ''');
     }
@@ -379,6 +381,8 @@ class FloDatabase {
             addedAt: DateTime.fromMillisecondsSinceEpoch(r['added_at'] as int),
             trackId: r['track_id'] as int?,
             external: r['external'] as String?,
+            caption: r['caption'] as String?,
+            author: r['author'] as String?,
           ))
       .toList();
 
@@ -393,6 +397,9 @@ class FloDatabase {
     stmt.close();
     return (_db.select('SELECT COUNT(*) AS c FROM finds').first['c'] as int) - before;
   }
+
+  void setFindPreview(int id, String? caption, String? author) =>
+      _db.execute('UPDATE finds SET caption = ?, author = ? WHERE id = ?', [caption, author, id]);
 
   void setFindExternal(int id, String? external) => _db.execute('UPDATE finds SET external = ? WHERE id = ?', [external, id]);
 

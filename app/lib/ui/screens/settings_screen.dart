@@ -450,8 +450,8 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     subtitle: Text(
                       context.tr(
-                        'FLŌ fonctionne entièrement sur cet appareil. Aucune donnée n\'est envoyée.',
-                        'FLŌ runs entirely on this device. No data is sent.',
+                        'FLŌ fonctionne entièrement sur cet appareil. Rien n\'est envoyé, sauf un lien quand tu demandes sa légende dans Smart Import.',
+                        'FLŌ runs entirely on this device. Nothing is sent, except a link when you ask for its caption in Smart Import.',
                       ),
                     ),
                   ),

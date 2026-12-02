@@ -10,6 +10,7 @@ import 'importer.dart';
 import 'models.dart';
 import 'paths.dart';
 import 'settings.dart';
+import 'link_preview.dart';
 import 'smart_import.dart';
 import 'smart_rules.dart';
 import 'storage.dart';
@@ -158,6 +159,29 @@ class Library extends ChangeNotifier {
         FindEntry(url: canonicalUrl(e.url), kind: e.kind, date: e.date, title: e.title ?? tiktokSoundTitle(e.url)),
     ]);
     // Déjà dans la bibliothèque : aussitôt « trouvé », rien à retélécharger.
+    autoLinkFinds();
+    notifyListeners();
+    return n;
+  }
+
+  /// Récupère (sur demande) la légende des liens TikTok / YouTube via leur
+  /// service d'aperçu public. Retourne le nombre de liens complétés.
+  Future<int> fetchPreviews(Iterable<Find> finds, {HttpGet? get, Duration pause = const Duration(milliseconds: 300)}) async {
+    var n = 0;
+    for (final f in finds) {
+      final platform = detectPlatform(f.url);
+      if (platform != SocialPlatform.tiktok && platform != SocialPlatform.youtube) continue;
+      final p = await fetchLinkPreview(f.url, get: get);
+      if (p != null && (p.caption != null || p.author != null)) {
+        db.setFindPreview(f.id, p.caption, p.author);
+        // YouTube : « Artiste - Titre » devient le titre noté (puis association automatique).
+        final song = songTitleFromPreview(platform, p);
+        if (f.title == null && song != null) db.renameFind(f.id, song);
+        n++;
+      }
+      notifyListeners();
+      if (pause > Duration.zero) await Future<void>.delayed(pause);
+    }
     autoLinkFinds();
     notifyListeners();
     return n;
