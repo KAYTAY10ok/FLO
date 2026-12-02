@@ -8,9 +8,11 @@ import '../core/library.dart';
 import '../core/models.dart';
 import '../core/settings.dart';
 import 'audio_filters.dart';
+import '../analysis/audio_analysis.dart';
 import 'crossfade.dart';
 import 'deck.dart';
 import 'play_queue.dart';
+import 'transition.dart';
 
 enum SleepMode { off, timer, endOfTrack, endOfQueue }
 
@@ -120,6 +122,8 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> pause() async {
     _finishFadeNow();
+    _startTimer?.cancel();
+    _startTimer = null;
     await _deck.pause();
     _playing = false;
     _saveState(force: true);
@@ -151,6 +155,8 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> seek(Duration to) async {
     _finishFadeNow();
+    _startTimer?.cancel();
+    _startTimer = null;
     await _deck.seek(to);
     position.value = to;
     _lastPos = to;
@@ -297,6 +303,9 @@ class PlayerController extends ChangeNotifier {
       await _deck.open(library.paths.resolve(track.path), play: false);
     }
     _preparedId = null;
+    _plan = null;
+    _planFor = null;
+    await _deck.setRate(1);
     await _deck.setFilters(_filters);
     await _deck.setVolume(_effectiveVolume);
     if (at != null && at > Duration.zero) await _deck.seek(at);
@@ -361,41 +370,70 @@ class PlayerController extends ChangeNotifier {
     await _startCurrent(play: true);
   }
 
-  Duration get _fadeLength {
-    if (settings.remixMode != RemixMode.smooth) return Duration.zero;
-    return Duration(seconds: settings.crossfadeSeconds);
-  }
+  /// Analyse audio d'un titre (fournie par AnalysisService), ou null.
+  TrackAnalysis? Function(int trackId)? analysisOf;
+
+  /// Plan du prochain enchaînement (calculé pendant la lecture) et du dernier
+  /// effectué, pour l'affichage.
+  TransitionPlan? _plan;
+  int? _planFor;
+  TransitionPlan? lastTransition;
+  Timer? _startTimer;
+  Timer? _rampTimer;
+
+  TransitionPlan _planFor_(Track cur, Track next) => planTransition(
+        mode: settings.remixMode,
+        crossfade: Duration(seconds: settings.crossfadeSeconds),
+        outgoingDuration: duration,
+        incomingDuration: next.duration,
+        outgoing: analysisOf?.call(cur.id),
+        incoming: analysisOf?.call(next.id),
+        excluded: cur.excludedFromRemix || next.excludedFromRemix || cur.id == next.id,
+      );
 
   void _maybePrepareAndFade(Duration p) {
     final cur = _current;
     final total = duration;
     if (cur == null || total <= Duration.zero || isCrossfading) return;
-    final remaining = total - p;
     final nextId = queue.peekNext(auto: true);
     if (nextId == null) return;
     final next = library.byId(nextId);
     if (next == null) return;
 
-    var fade = Crossfade.effectiveDuration(_fadeLength, total, next.duration);
-    if (cur.excludedFromRemix || next.excludedFromRemix || nextId == cur.id) fade = Duration.zero;
-
-    // Préchargement 10 s avant (ou avant le début du fondu).
-    final prepareAt = fade + const Duration(seconds: 10);
-    if (remaining <= prepareAt && _preparedId != nextId && !_preparing) {
-      _prepare(next);
+    if (_planFor != nextId || _plan == null) {
+      _plan = _planFor_(cur, next);
+      _planFor = nextId;
     }
-    if (fade > Duration.zero && remaining <= fade && _preparedId == nextId && _playing) {
-      _startCrossfade(next, fade);
+    final plan = _plan!;
+
+    // Préchargement 10 s avant le début de l'enchaînement.
+    if (p >= plan.startAt - const Duration(seconds: 10) && _preparedId != nextId && !_preparing) {
+      _prepare(next, plan);
+    }
+    if (!plan.crossfades || _preparedId != nextId || !_playing) return;
+    final wait = plan.startAt - p;
+    if (wait <= Duration.zero) {
+      _startCrossfade(next, plan);
+    } else if (wait < const Duration(milliseconds: 1500) && _startTimer == null) {
+      // Démarrage précis (calé sur le temps en mode DJ) plutôt qu'au prochain relevé de position.
+      _startTimer = Timer(wait, () {
+        _startTimer = null;
+        if (!isCrossfading && _playing && _preparedId == next.id && queue.peekNext(auto: true) == next.id) {
+          _startCrossfade(next, plan);
+        }
+      });
     }
   }
 
-  Future<void> _prepare(Track next) async {
+  Future<void> _prepare(Track next, TransitionPlan plan) async {
     if (!library.fileExists(next)) return;
     _preparing = true;
     try {
       await _idle.open(library.paths.resolve(next.path), play: false);
       await _idle.setFilters(_filters);
       await _idle.setVolume(0);
+      await _idle.setRate(plan.incomingRate);
+      if (plan.incomingStart > Duration.zero) await _idle.seek(plan.incomingStart);
       _preparedId = next.id;
     } finally {
       _preparing = false;
@@ -405,20 +443,30 @@ class PlayerController extends ChangeNotifier {
   void _invalidatePrepared() {
     if (isCrossfading) return;
     _preparedId = null;
+    _plan = null;
+    _planFor = null;
+    _startTimer?.cancel();
+    _startTimer = null;
   }
 
-  void _startCrossfade(Track next, Duration fade) {
+  void _startCrossfade(Track next, TransitionPlan plan) {
+    _startTimer?.cancel();
+    _startTimer = null;
     _recordListen();
     final outgoing = _deck;
     final incoming = _idle;
+    final fade = plan.fade;
     queue.next(auto: true);
     _active = 1 - _active;
     _preparedId = null;
+    _plan = null;
+    _planFor = null;
+    lastTransition = plan;
     _current = next;
     _duration = next.duration;
     _listened = Duration.zero;
-    _lastPos = Duration.zero;
-    position.value = Duration.zero;
+    _lastPos = plan.incomingStart;
+    position.value = plan.incomingStart;
     incoming.setVolume(0);
     incoming.play();
     notifyListeners();
@@ -435,8 +483,30 @@ class PlayerController extends ChangeNotifier {
         t.cancel();
         _fadeTimer = null;
         outgoing.stop();
+        outgoing.setRate(1);
         incoming.setVolume(v);
+        _rampRate(incoming, plan.incomingRate, plan.rampBack);
         _saveState(force: true);
+        notifyListeners();
+      }
+    });
+  }
+
+  /// Retour progressif à la vitesse normale (mode DJ), sans à-coup audible.
+  void _rampRate(Deck deck, double from, Duration over) {
+    _rampTimer?.cancel();
+    if ((from - 1).abs() < 1e-4) return;
+    if (over <= Duration.zero) {
+      deck.setRate(1);
+      return;
+    }
+    final start = DateTime.now();
+    _rampTimer = Timer.periodic(const Duration(milliseconds: 100), (t) {
+      final x = (DateTime.now().difference(start).inMicroseconds / over.inMicroseconds).clamp(0.0, 1.0);
+      deck.setRate(from + (1 - from) * x);
+      if (x >= 1) {
+        t.cancel();
+        _rampTimer = null;
       }
     });
   }
@@ -448,7 +518,9 @@ class PlayerController extends ChangeNotifier {
     t.cancel();
     _fadeTimer = null;
     _idle.stop();
+    _idle.setRate(1);
     _deck.setVolume(_effectiveVolume);
+    _rampRate(_deck, lastTransition?.incomingRate ?? 1, Duration.zero);
   }
 
   void _recordListen() {
@@ -478,6 +550,8 @@ class PlayerController extends ChangeNotifier {
     if (seeds.isEmpty) return const [];
     final artists = seeds.map((t) => t.displayArtist.toLowerCase()).toSet();
     final genres = seeds.map((t) => t.genre.toLowerCase()).where((g) => g.isNotEmpty).toSet();
+    // Ambiance du dernier titre : tempo, tonalité et énergie proches = enchaînement naturel.
+    final mood = analysisOf?.call(seeds.first.id);
     final scored = <(Track, double)>[];
     final cutoff = DateTime.now().subtract(const Duration(hours: 2));
     for (final t in library.tracks) {
@@ -488,6 +562,12 @@ class PlayerController extends ChangeNotifier {
       if (genres.contains(t.genre.toLowerCase())) s += 1.5;
       if (t.favorite) s += 1;
       s += min(t.playCount, 10) / 10;
+      final a = mood == null ? null : analysisOf?.call(t.id);
+      if (mood != null && a != null) {
+        if (tempoRatio(mood.bpm, a.bpm) != null) s += 1;
+        if (camelotDistance(mood.key, a.key) <= 1) s += 0.7;
+        s += 1 - min(1.0, (mood.energy - a.energy).abs() * 3);
+      }
       scored.add((t, s));
     }
     scored.sort((a, b) => b.$2.compareTo(a.$2));
@@ -574,6 +654,8 @@ class PlayerController extends ChangeNotifier {
   void dispose() {
     _saveState(force: true);
     _fadeTimer?.cancel();
+    _startTimer?.cancel();
+    _rampTimer?.cancel();
     settings.removeListener(_onSettings);
     library.removeListener(_onLibrary);
     for (final s in _subs) {

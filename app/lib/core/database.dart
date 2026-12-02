@@ -17,7 +17,7 @@ class FloDatabase {
   factory FloDatabase.inMemory() => FloDatabase._(sqlite3.openInMemory());
 
   final Database _db;
-  static const schemaVersion = 3;
+  static const schemaVersion = 4;
 
   void dispose() => _db.close();
 
@@ -133,6 +133,19 @@ class FloDatabase {
           track_id INTEGER REFERENCES tracks(id) ON DELETE SET NULL
         );
         PRAGMA user_version = 3;
+      ''');
+    }
+    if (v < 4) {
+      _db.execute('''
+        CREATE TABLE track_analysis (
+          track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+          data TEXT,
+          analyzed_at INTEGER NOT NULL
+        );
+        ALTER TABLE finds ADD COLUMN external TEXT;
+        ALTER TABLE finds ADD COLUMN caption TEXT;
+        ALTER TABLE finds ADD COLUMN author TEXT;
+        PRAGMA user_version = 4;
       ''');
     }
   }
@@ -341,6 +354,20 @@ class FloDatabase {
 
   void deleteSmartPlaylist(int id) => _db.execute('DELETE FROM smart_playlists WHERE id = ?', [id]);
 
+  // ------------------------------------------------------------ Analyse audio
+
+  /// Analyses enregistrées (data null = analyse impossible, ne pas réessayer).
+  Map<int, String?> analyses() => {
+        for (final r in _db.select('SELECT track_id, data FROM track_analysis')) r['track_id'] as int: r['data'] as String?,
+      };
+
+  void saveAnalysis(int trackId, String? json) => _db.execute(
+      'INSERT INTO track_analysis (track_id, data, analyzed_at) VALUES (?, ?, ?) '
+      'ON CONFLICT(track_id) DO UPDATE SET data = excluded.data, analyzed_at = excluded.analyzed_at',
+      [trackId, json, DateTime.now().millisecondsSinceEpoch]);
+
+  void clearAnalyses() => _db.execute('DELETE FROM track_analysis');
+
   // ------------------------------------------------------------ À trouver
 
   List<Find> finds() => _db
@@ -353,6 +380,9 @@ class FloDatabase {
             savedAt: r['saved_at'] == null ? null : DateTime.fromMillisecondsSinceEpoch(r['saved_at'] as int),
             addedAt: DateTime.fromMillisecondsSinceEpoch(r['added_at'] as int),
             trackId: r['track_id'] as int?,
+            external: r['external'] as String?,
+            caption: r['caption'] as String?,
+            author: r['author'] as String?,
           ))
       .toList();
 
@@ -367,6 +397,11 @@ class FloDatabase {
     stmt.close();
     return (_db.select('SELECT COUNT(*) AS c FROM finds').first['c'] as int) - before;
   }
+
+  void setFindPreview(int id, String? caption, String? author) =>
+      _db.execute('UPDATE finds SET caption = ?, author = ? WHERE id = ?', [caption, author, id]);
+
+  void setFindExternal(int id, String? external) => _db.execute('UPDATE finds SET external = ? WHERE id = ?', [external, id]);
 
   void linkFind(int id, int? trackId) => _db.execute('UPDATE finds SET track_id = ? WHERE id = ?', [trackId, id]);
   void renameFind(int id, String? title) => _db.execute('UPDATE finds SET title = ? WHERE id = ?', [title, id]);

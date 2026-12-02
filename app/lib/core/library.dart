@@ -10,6 +10,7 @@ import 'importer.dart';
 import 'models.dart';
 import 'paths.dart';
 import 'settings.dart';
+import 'link_preview.dart';
 import 'smart_import.dart';
 import 'smart_rules.dart';
 import 'storage.dart';
@@ -23,6 +24,9 @@ class ImportProgress {
   int skipped = 0;
   final List<String> failures = [];
   bool cancelled = false;
+
+  /// Liens « À trouver » associés automatiquement par cet import.
+  int linkedFinds = 0;
   bool finished = false;
   double get fraction => total == 0 ? 1 : done / total;
 }
@@ -149,9 +153,44 @@ class Library extends ChangeNotifier {
   /// Ajoute les [limit] entrées les plus récentes (null = toutes).
   int addFinds(List<FindEntry> entries, {int? limit}) {
     final picked = limit == null ? entries : entries.take(limit).toList();
-    final n = db.addFinds(picked);
+    // Liens normalisés (un son TikTok = une entrée) ; titre lu dans les liens de sons.
+    final n = db.addFinds([
+      for (final e in picked)
+        FindEntry(url: canonicalUrl(e.url), kind: e.kind, date: e.date, title: e.title ?? tiktokSoundTitle(e.url)),
+    ]);
+    // Déjà dans la bibliothèque : aussitôt « trouvé », rien à retélécharger.
+    autoLinkFinds();
     notifyListeners();
     return n;
+  }
+
+  /// Récupère (sur demande) la légende des liens TikTok / YouTube via leur
+  /// service d'aperçu public. Retourne le nombre de liens complétés.
+  Future<int> fetchPreviews(Iterable<Find> finds, {HttpGet? get, Duration pause = const Duration(milliseconds: 300)}) async {
+    var n = 0;
+    for (final f in finds) {
+      final platform = detectPlatform(f.url);
+      if (platform != SocialPlatform.tiktok && platform != SocialPlatform.youtube) continue;
+      final p = await fetchLinkPreview(f.url, get: get);
+      if (p != null && (p.caption != null || p.author != null)) {
+        db.setFindPreview(f.id, p.caption, p.author);
+        // YouTube : « Artiste - Titre » devient le titre noté (puis association automatique).
+        final song = songTitleFromPreview(platform, p);
+        if (f.title == null && song != null) db.renameFind(f.id, song);
+        n++;
+      }
+      notifyListeners();
+      if (pause > Duration.zero) await Future<void>.delayed(pause);
+    }
+    autoLinkFinds();
+    notifyListeners();
+    return n;
+  }
+
+  /// Marque un lien comme disponible ailleurs (ex. Apple Music sur l'iPhone).
+  void setFindExternal(Find f, String? external) {
+    db.setFindExternal(f.id, external);
+    notifyListeners();
   }
 
   void linkFind(Find f, Track? track) {
@@ -161,7 +200,24 @@ class Library extends ChangeNotifier {
 
   void renameFind(Find f, String? title) {
     db.renameFind(f.id, title == null || title.trim().isEmpty ? null : title.trim());
+    autoLinkFinds();
     notifyListeners();
+  }
+
+  /// Associe automatiquement les liens « À trouver » dont le titre noté
+  /// correspond à un seul titre de la bibliothèque. Retourne le nombre associé.
+  int autoLinkFinds() {
+    var n = 0;
+    for (final f in db.finds()) {
+      if (f.found || f.external != null) continue;
+      final t = matchFindToTrack(f.title, _visible);
+      if (t != null) {
+        db.linkFind(f.id, t.id);
+        n++;
+      }
+    }
+    if (n > 0) notifyListeners();
+    return n;
   }
 
   void deleteFind(Find f) {
@@ -341,6 +397,7 @@ class Library extends ChangeNotifier {
     progress.finished = true;
     if (progress.added > 0) {
       reload();
+      progress.linkedFinds = autoLinkFinds();
       if (settings.autoGroupDuplicates) {
         for (final g in duplicates().where((g) => g.confidence >= 0.9)) {
           groupDuplicates(g);

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flo/analysis/analysis_service.dart';
 import 'package:flo/core/database.dart';
 import 'package:flo/core/library.dart';
 import 'package:flo/core/paths.dart';
@@ -26,7 +27,7 @@ void main() {
   late Settings settings;
 
   Future<Widget> app({bool onboardingDone = true, int tracks = 6}) async {
-    SharedPreferences.setMockInitialValues({'onboardingDone': onboardingDone, 'language': 'fr'});
+    SharedPreferences.setMockInitialValues({'onboardingDone': onboardingDone, 'language': 'fr', 'autoAnalyze': false});
     settings = await Settings.load();
     root = Directory.systemTemp.createTempSync('flo_ui');
     final db = FloDatabase.inMemory();
@@ -52,6 +53,7 @@ void main() {
       ChangeNotifierProvider.value(value: player),
       ChangeNotifierProvider.value(value: adaptive),
       ChangeNotifierProvider.value(value: WindowService.instance),
+      ChangeNotifierProvider.value(value: AnalysisService(library, settings, decoder: (_, _) async => null)),
     ], child: const FloApp());
   }
 

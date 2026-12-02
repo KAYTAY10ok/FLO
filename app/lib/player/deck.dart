@@ -18,6 +18,9 @@ abstract class Deck {
   Future<void> setVolume(double volume);
   Future<void> setFilters(String filters);
 
+  /// Vitesse de lecture (1 = normale), avec correction de hauteur (mode DJ).
+  Future<void> setRate(double rate);
+
   Duration get position;
   Duration get duration;
   bool get playing;
@@ -65,6 +68,9 @@ class MediaKitDeck implements Deck {
       }
     }
   }
+
+  @override
+  Future<void> setRate(double rate) => _player.setRate(rate);
 
   @override
   Duration get position => _player.state.position;

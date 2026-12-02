@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'duplicates.dart';
+import 'models.dart';
+
 /// Smart Import : liens et exports de données des réseaux sociaux.
 ///
 /// FLŌ ne télécharge jamais l'audio depuis TikTok, Instagram ou YouTube
@@ -46,8 +49,9 @@ class FindEntry {
 List<FindEntry> parseDataExport(String content) {
   final out = <String, FindEntry>{};
   void add(FindEntry e) {
-    final prev = out[e.url];
-    if (prev == null || (prev.date == null && e.date != null)) out[e.url] = e;
+    final key = canonicalUrl(e.url);
+    final prev = out[key];
+    if (prev == null || (prev.date == null && e.date != null)) out[key] = e;
   }
 
   final trimmed = content.trimLeft().replaceFirst('﻿', '');
@@ -163,3 +167,66 @@ void _parseText(String content, void Function(FindEntry) add) {
 /// Recherche du morceau dans Apple Music ou Spotify (ouverture de l'app officielle).
 Uri appleMusicSearch(String term) => Uri.https('music.apple.com', '/search', {'term': term});
 Uri spotifySearch(String term) => Uri.parse('https://open.spotify.com/search/${Uri.encodeComponent(term)}');
+
+/// TikTok : titre du morceau lu dans un lien de son
+/// (`tiktok.com/music/Blinding-Lights-6789…` → « Blinding Lights »).
+/// Null pour les « sons originaux » (voix, montages), qui ne sont pas des morceaux.
+String? tiktokSoundTitle(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || detectPlatform(url) != SocialPlatform.tiktok) return null;
+  final i = uri.pathSegments.indexOf('music');
+  if (i < 0 || i + 1 >= uri.pathSegments.length) return null;
+  var slug = Uri.decodeComponent(uri.pathSegments[i + 1]);
+  slug = slug.replaceFirst(RegExp(r'-\d{6,}$'), '');
+  final lower = slug.toLowerCase();
+  const generic = ['original-sound', 'son-original', 'sonido-original', 'originalton', 'suono-originale', 'som-original', 'original-audio'];
+  if (slug.isEmpty || generic.any(lower.startsWith)) return null;
+  return slug.replaceAll(RegExp(r'[-_]+'), ' ').trim();
+}
+
+/// Clé de dédoublonnage : un son TikTok par identifiant (plusieurs vidéos
+/// favorites sur le même son = une seule entrée), sinon le lien sans paramètres.
+String canonicalUrl(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || !uri.hasScheme) return url.trim();
+  if (detectPlatform(url) == SocialPlatform.tiktok) {
+    final i = uri.pathSegments.indexOf('music');
+    if (i >= 0 && i + 1 < uri.pathSegments.length) {
+      final id = RegExp(r'(\d{6,})$').firstMatch(uri.pathSegments[i + 1])?.group(1);
+      if (id != null) return 'https://www.tiktok.com/music/$id';
+    }
+  }
+  // Les paramètres de suivi (?is_from_webapp, utm…) ne changent pas le contenu,
+  // sauf YouTube (?v=…).
+  if (detectPlatform(url) == SocialPlatform.youtube && uri.queryParameters.containsKey('v')) {
+    return 'https://www.youtube.com/watch?v=${uri.queryParameters['v']}';
+  }
+  return '${uri.scheme}://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}${uri.path}';
+}
+
+/// Retrouve, parmi [items], l'élément correspondant au titre noté
+/// (« Titre — Artiste », « Artiste - Titre » ou « Titre »). Le type de version
+/// doit être identique : un slowed, un bass boosted ou un remix n'est jamais
+/// pris pour l'original. Null si aucun ou plusieurs éléments correspondent.
+T? matchNoted<T>(String? noted, Iterable<T> items, String Function(T) titleOf, String Function(T) artistOf) {
+  if (noted == null || noted.trim().isEmpty) return null;
+  final parts = noted.split(RegExp(r'\s+[—–-]\s+')).map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+  bool sameTitle(T t, String x) =>
+      Duplicates.normalizeTitle(titleOf(t)) == Duplicates.normalizeTitle(x) && Duplicates.classify(titleOf(t)) == Duplicates.classify(x);
+  bool sameArtist(T t, String x) => Duplicates.normalizeArtist(artistOf(t)) == Duplicates.normalizeArtist(x);
+  Iterable<T> hits;
+  if (parts.length >= 2) {
+    final a = parts[0], b = parts.sublist(1).join(' - ');
+    hits = items.where((t) => (sameTitle(t, a) && sameArtist(t, b)) || (sameTitle(t, b) && sameArtist(t, a)));
+    // Lien de son TikTok sans séparateur clair : « Titre Artiste » est essayé en entier ensuite.
+    if (hits.isEmpty) hits = items.where((t) => sameTitle(t, noted));
+  } else {
+    hits = items.where((t) => sameTitle(t, noted));
+  }
+  final list = hits.toList();
+  return list.length == 1 ? list.single : null;
+}
+
+/// Associe un lien « À trouver » à un titre de la bibliothèque FLŌ.
+Track? matchFindToTrack(String? noted, Iterable<Track> tracks) =>
+    matchNoted<Track>(noted, tracks, (t) => t.title, (t) => t.displayArtist);

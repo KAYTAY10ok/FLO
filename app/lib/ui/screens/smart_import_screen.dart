@@ -12,6 +12,7 @@ import '../../core/importer.dart';
 import '../../core/library.dart';
 import '../../core/models.dart';
 import '../../core/smart_import.dart';
+import '../../platform/iphone_music.dart';
 import '../../player/player_controller.dart';
 import '../i18n.dart';
 import '../import_actions.dart';
@@ -30,6 +31,9 @@ class SmartImportScreen extends StatelessWidget {
     final finds = library.finds;
     final pending = finds.where((f) => !f.found).toList();
     final done = finds.where((f) => f.found).toList();
+    final previewable = pending
+        .where((f) => f.caption == null && const [SocialPlatform.tiktok, SocialPlatform.youtube].contains(detectPlatform(f.url)))
+        .toList();
     final t = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Smart Import')),
@@ -49,6 +53,13 @@ class SmartImportScreen extends StatelessWidget {
               subtitle: context.tr('TikTok, Instagram, YouTube…', 'TikTok, Instagram, YouTube…'),
               onTap: () => pasteLinks(context),
             ),
+            if (IphoneMusic.available)
+              _ActionCard(
+                icon: Icons.library_music_outlined,
+                title: context.tr('Vérifier dans Musique', 'Check in Music'),
+                subtitle: context.tr('Déjà sur Apple Music ? Pas de doublon', 'Already on Apple Music? No duplicate'),
+                onTap: () => matchWithIphoneMusic(context),
+              ),
             _ActionCard(
               icon: Icons.video_library_outlined,
               title: context.tr('Son d\'une vidéo enregistrée', 'Audio from a saved video'),
@@ -66,7 +77,11 @@ class SmartImportScreen extends StatelessWidget {
             style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
           ),
         ),
-        SectionHeader(context.tr('À trouver (${pending.length})', 'To find (${pending.length})')),
+        SectionHeader(
+          context.tr('À trouver (${pending.length})', 'To find (${pending.length})'),
+          action: previewable.isEmpty ? null : context.tr('Légendes (${previewable.length})', 'Captions (${previewable.length})'),
+          onAction: () => fetchCaptions(context, previewable),
+        ),
         if (pending.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
@@ -153,17 +168,26 @@ class _FindTile extends StatelessWidget {
     final platform = detectPlatform(find.url);
     final track = find.trackId == null ? null : library.byId(find.trackId!);
     final date = find.savedAt ?? find.addedAt;
+    final inAppleMusic = track == null && find.external != null;
     return ListTile(
       leading: CircleAvatar(child: Icon(platformIcon(platform), size: 20)),
       title: Text(
-        track?.title ?? find.title ?? find.url.replaceFirst(RegExp(r'^https?://(www\.)?'), ''),
+        track?.title ?? find.externalLabel ?? find.title ?? find.url.replaceFirst(RegExp(r'^https?://(www\.)?'), ''),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
+      isThreeLine: find.caption != null && track == null && !inAppleMusic,
       subtitle: Text(
-        [platformName(platform), kindName(context, find.kind), MaterialLocalizations.of(context).formatShortDate(date), if (track != null) track.displayArtist]
-            .join(' · '),
-        maxLines: 1,
+        [
+          platformName(platform),
+          kindName(context, find.kind),
+          MaterialLocalizations.of(context).formatShortDate(date),
+          if (track != null) track.displayArtist,
+          if (inAppleMusic) context.tr('dans Apple Music', 'in Apple Music'),
+        ].join(' · ') +
+            (find.caption != null && track == null && !inAppleMusic ? '\n« ${find.caption} »${find.author != null ? ' — ${find.author}' : ''}' : ''),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
       trailing: track != null
           ? IconButton(
@@ -171,7 +195,16 @@ class _FindTile extends StatelessWidget {
               icon: const Icon(Icons.play_circle_outline_rounded),
               onPressed: () => context.read<PlayerController>().playTrack(track),
             )
-          : const Icon(Icons.chevron_right_rounded),
+          : inAppleMusic
+              ? IconButton(
+                  tooltip: context.tr('Écouter dans Musique', 'Play in Music'),
+                  icon: const Icon(Icons.play_circle_outline_rounded),
+                  onPressed: () async {
+                    await IphoneMusic.playInMusicApp([find.externalId!]);
+                    if (context.mounted) await context.read<PlayerController>().pause();
+                  },
+                )
+              : const Icon(Icons.chevron_right_rounded),
       onTap: () => _actions(context),
     );
   }
@@ -186,6 +219,13 @@ class _FindTile extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(title: Text(find.title ?? find.url, maxLines: 2, overflow: TextOverflow.ellipsis)),
           ListTile(leading: const Icon(Icons.open_in_new_rounded), title: Text(context.tr('Ouvrir dans l\'app d\'origine', 'Open in original app')), onTap: () => Navigator.pop(sheet, 'open')),
+          if (const [SocialPlatform.tiktok, SocialPlatform.youtube].contains(detectPlatform(find.url)))
+            ListTile(
+              leading: const Icon(Icons.subtitles_outlined),
+              title: Text(context.tr('Récupérer la légende', 'Fetch caption')),
+              subtitle: Text(context.tr('Envoie ce lien au service d\'aperçu de ${platformName(detectPlatform(find.url))}', 'Sends this link to ${platformName(detectPlatform(find.url))}\'s preview service')),
+              onTap: () => Navigator.pop(sheet, 'caption'),
+            ),
           ListTile(leading: const Icon(Icons.link_rounded), title: Text(context.tr('Associer à un titre de ma bibliothèque', 'Link to a track in my library')), onTap: () => Navigator.pop(sheet, 'link')),
           ListTile(leading: const Icon(Icons.edit_outlined), title: Text(context.tr('Noter le titre du morceau', 'Note the song title')), onTap: () => Navigator.pop(sheet, 'rename')),
           ListTile(leading: const Icon(Icons.music_note_rounded), title: Text(context.tr('Chercher dans Apple Music', 'Search Apple Music')), onTap: () => Navigator.pop(sheet, 'apple')),
@@ -197,10 +237,13 @@ class _FindTile extends StatelessWidget {
       ),
     );
     if (choice == null || !context.mounted) return;
-    final term = find.title ?? '';
+    final term = find.searchTerm;
     switch (choice) {
       case 'open':
         await launchUrl(Uri.parse(find.url), mode: LaunchMode.externalApplication);
+      case 'caption':
+        final n = await library.fetchPreviews([find]);
+        if (context.mounted) showSnack(context, n == 0 ? context.tr('Légende indisponible (vidéo privée, supprimée ou hors ligne)', 'Caption unavailable (private, deleted or offline)') : context.tr('Légende récupérée', 'Caption fetched'));
       case 'link':
         final t = await pickLibraryTrack(context, initial: term);
         if (t != null) library.linkFind(find, t);
@@ -213,6 +256,7 @@ class _FindTile extends StatelessWidget {
         await launchUrl(spotifySearch(term), mode: LaunchMode.externalApplication);
       case 'unlink':
         library.linkFind(find, null);
+        library.setFindExternal(find, null);
       case 'delete':
         library.deleteFind(find);
     }
@@ -408,4 +452,55 @@ Future<List<FindEntry>?> _chooseHowMany(BuildContext context, List<FindEntry> al
       );
     }),
   );
+}
+
+/// iPhone : les liens dont le morceau est déjà dans Musique (Apple Music,
+/// téléchargé ou non) sont marqués trouvés : pas de doublon, rien à retélécharger.
+Future<void> matchWithIphoneMusic(BuildContext context) async {
+  final library = context.read<Library>();
+  try {
+    if (await IphoneMusic.authorize() != 'authorized') {
+      if (context.mounted) showSnack(context, context.tr('Autorise l\'accès à Musique dans les réglages', 'Allow Music access in Settings'));
+      return;
+    }
+    final songs = await IphoneMusic.songs();
+    var n = 0;
+    for (final f in library.finds.where((f) => !f.found)) {
+      final s = matchNoted<IphoneSong>(f.title, songs, (s) => s.title, (s) => s.artist);
+      if (s == null) continue;
+      library.setFindExternal(f, 'applemusic:${s.id}|${s.title} — ${s.artist}');
+      n++;
+    }
+    if (context.mounted) {
+      showSnack(context, n == 0
+          ? context.tr('Aucun lien trouvé dans Musique (note le titre des liens pour les retrouver)', 'No link found in Music (note link titles to match them)')
+          : context.tr('$n lien(s) déjà dans Musique : rien à retélécharger', '$n link(s) already in Music: nothing to re-download'));
+    }
+  } catch (e) {
+    if (context.mounted) showSnack(context, '$e');
+  }
+}
+
+/// Récupère les légendes de plusieurs liens, après confirmation (envoi à TikTok / YouTube).
+Future<void> fetchCaptions(BuildContext context, List<Find> finds) async {
+  final library = context.read<Library>();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(context.tr('Récupérer ${finds.length} légende(s) ?', 'Fetch ${finds.length} caption(s)?')),
+      content: Text(context.tr(
+          'FLŌ envoie ces liens au service d\'aperçu public de TikTok ou de YouTube pour lire la légende et l\'auteur de chaque vidéo. Rien d\'autre n\'est envoyé. Les titres YouTube « Artiste - Titre » servent à retrouver le morceau automatiquement.',
+          'FLŌ sends these links to TikTok\'s or YouTube\'s public preview service to read each video\'s caption and author. Nothing else is sent. YouTube “Artist - Title” titles are used to find the song automatically.')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d, false), child: Text(context.tr('Annuler', 'Cancel'))),
+        FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(context.tr('Récupérer', 'Fetch'))),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  showSnack(context, context.tr('Récupération des légendes…', 'Fetching captions…'));
+  final n = await library.fetchPreviews(finds);
+  if (context.mounted) {
+    showSnack(context, context.tr('$n légende(s) récupérée(s) sur ${finds.length}', '$n of ${finds.length} caption(s) fetched'));
+  }
 }

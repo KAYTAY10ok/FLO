@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../analysis/analysis_service.dart';
 import '../../core/library.dart';
 import '../../core/models.dart';
 import '../../player/player_controller.dart';
@@ -278,6 +279,30 @@ Future<void> showTrackInfo(BuildContext context, Track t) async {
                   [t.format.toUpperCase(), if (t.bitrate != null) '${t.bitrate! ~/ 1000} kb/s', if (t.sampleRate != null) '${t.sampleRate} Hz'].join(' · ')),
               _info(context, context.tr('Taille', 'Size'), formatBytes(t.fileSize)),
               _info(context, context.tr('Durée', 'Duration'), formatDuration(t.duration)),
+              Builder(builder: (context) {
+                final service = context.watch<AnalysisService>();
+                final a = service.of(t.id);
+                if (a == null) {
+                  return Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: service.failed(t.id) ? null : () => service.prioritize([t.id]),
+                      icon: const Icon(Icons.graphic_eq_rounded, size: 18),
+                      label: Text(service.failed(t.id)
+                          ? context.tr('Analyse impossible pour ce fichier', 'This file could not be analyzed')
+                          : service.current == t.id
+                              ? context.tr('Analyse en cours…', 'Analyzing…')
+                              : context.tr('Analyser le tempo et la tonalité', 'Analyze tempo and key')),
+                    ),
+                  );
+                }
+                return Column(children: [
+                  _info(context, context.tr('Tempo', 'Tempo'), '${a.bpm.toStringAsFixed(1)} BPM${a.bpmConfidence < 0.2 ? context.tr(' (incertain)', ' (uncertain)') : ''}'),
+                  _info(context, context.tr('Tonalité', 'Key'), '${a.keyName} · ${a.camelot}'),
+                  _info(context, context.tr('Énergie', 'Energy'), '${(a.energy * 100).round()} %'),
+                  _info(context, 'Intro / outro', '${formatDuration(a.introEnd)} · ${formatDuration(a.outroStart)}'),
+                ]);
+              }),
               _info(context, context.tr('Écoutes', 'Plays'), '${t.playCount}'),
               _info(context, context.tr('Ajouté le', 'Added'), MaterialLocalizations.of(context).formatMediumDate(t.addedAt)),
               _info(context, context.tr('Disponibilité', 'Availability'),

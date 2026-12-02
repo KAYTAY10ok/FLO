@@ -1,8 +1,9 @@
 import 'dart:math' as math;
 
-/// Modes AutoRemix disponibles en V1 (fichiers locaux).
-/// DJ, Cinematic et Smart nécessitent l'analyse BPM/structure du moteur Rust (phase 2).
-enum RemixMode { original, smooth }
+/// Modes AutoRemix (cahier p. 6). DJ, Cinematic et Smart s'appuient sur
+/// l'analyse audio (tempo, grille, tonalité, énergie, intro/outro) ; sans
+/// analyse fiable, ils se replient sur Smooth.
+enum RemixMode { original, smooth, dj, cinematic, smart }
 
 /// Courbes de gain à puissance constante : la somme des puissances reste 1,
 /// ce qui évite le creux de volume d'un fondu linéaire.

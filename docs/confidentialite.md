@@ -1,11 +1,14 @@
 # Politique de confidentialité de FLŌ
 
-*Dernière mise à jour : 30 novembre 2026*
+*Dernière mise à jour : 2 décembre 2026*
 
 FLŌ est un lecteur de musique qui fonctionne **entièrement sur ton appareil**.
 
 ## Données collectées
 **Aucune.** FLŌ ne collecte, ne transmet et ne vend aucune donnée personnelle. Il n'y a ni compte, ni publicité, ni outil de mesure d'audience ou de diagnostic à distance.
+
+## Seule exception : les légendes, sur demande
+Dans Smart Import, si **tu le demandes** (« Récupérer la légende »), FLŌ envoie le lien de la vidéo concernée au service d'aperçu public (oEmbed) de **TikTok** ou de **YouTube**, pour lire sa légende et son auteur. Rien d'autre n'est transmis : ni compte, ni identifiant, ni contenu de ta bibliothèque. Ces services appliquent leur propre politique de confidentialité.
 
 ## Données stockées sur l'appareil
 Pour fonctionner, FLŌ enregistre localement, et seulement sur ton appareil :
@@ -27,4 +30,4 @@ Pour toute question : ouvre une demande sur la page du projet FLŌ.
 
 # FLŌ Privacy Policy
 
-FLŌ is a music player that runs **entirely on your device**. It collects, transmits and sells **no personal data**: no account, no ads, no analytics, no remote diagnostics. Your library catalog, playlists, favorites, settings and (unless disabled) listening and search history are stored only on your device; you can clear them in Settings › Privacy or by uninstalling the app. FLŌ only reads the files and folders you choose and uses background audio on iPhone. It does not use the microphone, location, camera or contacts.
+FLŌ is a music player that runs **entirely on your device**. It collects, transmits and sells **no personal data**: no account, no ads, no analytics, no remote diagnostics. Only when you ask (“Fetch caption” in Smart Import), FLŌ sends that video link to TikTok's or YouTube's public preview (oEmbed) service to read its caption and author; nothing else is sent. Your library catalog, playlists, favorites, settings and (unless disabled) listening and search history are stored only on your device; you can clear them in Settings › Privacy or by uninstalling the app. FLŌ only reads the files and folders you choose and uses background audio on iPhone. It does not use the microphone, location, camera or contacts.

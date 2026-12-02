@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:flo/core/database.dart';
+import 'package:flo/core/duplicates.dart';
 import 'package:flo/core/library.dart';
+import 'package:flo/core/models.dart';
 import 'package:flo/core/paths.dart';
 import 'package:flo/core/settings.dart';
 import 'package:flo/core/smart_import.dart';
@@ -85,6 +87,92 @@ void main() {
       db.deleteTrack(id);
       expect(db.finds().first.found, isFalse, reason: 'supprimer le titre remet le lien « à trouver »');
       db.dispose();
+    });
+  });
+
+  group('Association automatique des liens « À trouver »', () {
+    Track t(int id, String title, String artist) => Track(id: id, path: '/$id', title: title, artist: artist, addedAt: DateTime(2026));
+    final tracks = [t(1, 'Nuit Bleue', 'Lune Rouge'), t(2, 'Nuit Bleue (Slowed)', 'Lune Rouge'), t(3, 'Ambre', 'Sora'), t(4, 'Ambre', 'Autre')];
+
+    test('« Titre — Artiste » et « Artiste - Titre »', () {
+      expect(matchFindToTrack('Nuit bleue — Lune Rouge', tracks)?.id, 1);
+      expect(matchFindToTrack('Lune Rouge - Nuit Bleue', tracks)?.id, 1);
+      expect(matchFindToTrack('Ambre — Sora', tracks)?.id, 3);
+    });
+
+    test('ambigu ou absent : pas d\'association', () {
+      expect(matchFindToTrack('Ambre', tracks), isNull, reason: 'deux artistes');
+      expect(matchFindToTrack('Inconnu — X', tracks), isNull);
+      expect(matchFindToTrack(null, tracks), isNull);
+      expect(matchFindToTrack('Nuit Bleue (Official Audio)', tracks)?.id, 1, reason: 'le slowed reste une variante distincte');
+    });
+
+    test('à l\'import, les liens notés sont retrouvés', () async {
+      SharedPreferences.setMockInitialValues({});
+      final s = await Settings.load();
+      final root = Directory.systemTemp.createTempSync('flo_link');
+      final lib = Library(FloDatabase.inMemory(), FloPaths.forTest(root), s);
+      lib.addFinds([const FindEntry(url: 'https://vm.tiktok.com/A/', kind: FindKind.shared, title: 'chanson test — Le Groupe')]);
+      final f = File('${root.path}/Le Groupe - Chanson Test.mp3')..writeAsStringSync('x');
+      final p = await lib.importPaths([f.path], mode: ImportMode.reference);
+      expect(p.linkedFinds, 1);
+      expect(lib.finds.single.found, isTrue);
+      root.deleteSync(recursive: true);
+    });
+  });
+
+  group('Particularités TikTok', () {
+    test('versions communautaires distinctes de l\'original', () {
+      expect(Duplicates.classify('Lune (Bass Boosted)'), VariantKind.bassBoosted);
+      expect(Duplicates.classify('Lune - ultra slowed'), VariantKind.ultraSlowed);
+      expect(Duplicates.classify('Lune (slowed + reverb)'), VariantKind.slowed);
+      expect(Duplicates.classify('Lune sped up'), VariantKind.spedUp);
+      expect(Duplicates.classify('Lune 8D Audio'), VariantKind.eightD);
+      Track t(int id, String title) => Track(id: id, path: '/$id', title: title, artist: 'X', durationMs: 180000, addedAt: DateTime(2026));
+      final groups = Duplicates.find([t(1, 'Lune'), t(2, 'Lune (Bass Boosted)'), t(3, 'Lune (Ultra Slowed)'), t(4, 'Lune (Slowed)'), t(5, 'Lune')]);
+      expect(groups.single.tracks.map((e) => e.id).toSet(), {1, 5}, reason: 'seul le vrai doublon de l\'original est regroupé');
+      final lib = [t(1, 'Lune'), t(2, 'Lune (Bass Boosted)')];
+      expect(matchFindToTrack('Lune bass boosted', lib)?.id, 2);
+      expect(matchFindToTrack('Lune', lib)?.id, 1);
+    });
+
+    test('titre lu dans les liens de sons, sons originaux ignorés', () {
+      expect(tiktokSoundTitle('https://www.tiktok.com/music/Blinding-Lights-6789012345678901234'), 'Blinding Lights');
+      expect(tiktokSoundTitle('https://www.tiktok.com/music/son-original-7123456789012345678'), isNull);
+      expect(tiktokSoundTitle('https://www.tiktok.com/@a/video/123'), isNull);
+    });
+
+    test('un même son = une seule entrée ; paramètres de suivi retirés', () {
+      expect(canonicalUrl('https://www.tiktok.com/music/Blinding-Lights-6789012345678901234?lang=fr'),
+          'https://www.tiktok.com/music/6789012345678901234');
+      expect(canonicalUrl('https://vm.tiktok.com/ZMabc/?is_from_webapp=1'), 'https://vm.tiktok.com/ZMabc/');
+      expect(canonicalUrl('https://www.youtube.com/watch?v=abc&t=10'), 'https://www.youtube.com/watch?v=abc');
+    });
+
+    test('son favori déjà dans la bibliothèque : trouvé tout de suite, sans doublon', () async {
+      SharedPreferences.setMockInitialValues({});
+      final s = await Settings.load();
+      final root = Directory.systemTemp.createTempSync('flo_tt');
+      final db = FloDatabase.inMemory();
+      final f = File('${root.path}/a.mp3')..writeAsStringSync('x');
+      db.insertTrack(path: f.path, title: 'Blinding Lights', artist: 'The Weeknd');
+      final lib = Library(db, FloPaths.forTest(root), s);
+      final n = lib.addFinds(const [
+        FindEntry(url: 'https://www.tiktok.com/music/Blinding-Lights-6789012345678901234', kind: FindKind.sound),
+        FindEntry(url: 'https://www.tiktok.com/music/Blinding-Lights-6789012345678901234?x=1', kind: FindKind.sound),
+        FindEntry(url: 'https://www.tiktok.com/music/Blinding-Lights-Slowed-7000000000000000001', kind: FindKind.sound),
+      ]);
+      expect(n, 2, reason: 'le même son en double est ignoré ; la version slowed est gardée');
+      final original = lib.finds.firstWhere((x) => x.url.endsWith('6789012345678901234'));
+      expect(original.found, isTrue);
+      final slowed = lib.finds.firstWhere((x) => x.url.endsWith('7000000000000000001'));
+      expect(slowed.found, isFalse, reason: 'le slowed n\'est pas l\'original');
+      lib.setFindExternal(slowed, 'applemusic:42|Blinding Lights (Slowed) — X');
+      final again = lib.finds.firstWhere((x) => x.id == slowed.id);
+      expect(again.found, isTrue);
+      expect(again.externalId, '42');
+      expect(again.externalLabel, 'Blinding Lights (Slowed) — X');
+      root.deleteSync(recursive: true);
     });
   });
 

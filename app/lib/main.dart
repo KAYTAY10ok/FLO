@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
 
+import 'analysis/analysis_service.dart';
 import 'core/database.dart';
 import 'core/library.dart';
 import 'core/paths.dart';
@@ -29,6 +30,14 @@ Future<void> main() async {
   final player = PlayerController(library: library, settings: settings, deckFactory: MediaKitDeck.new);
   await player.restore();
   final adaptive = AdaptiveTheme(player, settings);
+  // Analyse audio en arrière-plan (tempo, tonalité, énergie) pour AutoRemix et Smart Queue.
+  final analysis = AnalysisService(library, settings);
+  player.analysisOf = analysis.of;
+  analysis.upcoming = () => [?player.current?.id, ...player.queue.upcoming.take(5)];
+  player.addListener(() {
+    final next = player.queue.peekNext();
+    if (next != null && analysis.of(next) == null) analysis.prioritize([?player.current?.id, next]);
+  });
   unawaited(SystemMedia.attach(player));
   // Libellés de l'icône de notification Windows, selon la langue choisie.
   final english = FloLanguage.resolve(settings.language) == 'en';
@@ -40,11 +49,12 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: library),
       ChangeNotifierProvider.value(value: player),
       ChangeNotifierProvider.value(value: adaptive),
+      ChangeNotifierProvider.value(value: analysis),
       ChangeNotifierProvider.value(value: WindowService.instance),
     ],
     child: const FloApp(),
   ));
 
   // Nouveaux fichiers dans les dossiers suivis / le dossier Documents iOS.
-  unawaited(library.rescan());
+  unawaited(library.rescan().whenComplete(analysis.start));
 }

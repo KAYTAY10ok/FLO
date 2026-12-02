@@ -40,6 +40,10 @@ Statut : ☑ fait · ◐ partiel · ☐ à faire.
 | iPhone : « Ouvrir avec / Copier vers FLŌ » pour l'audio et la vidéo | ☑ (à tester sur iPhone) |
 | iPhone : musique déjà sur l'appareil sans retélécharger ; Apple Music lu par l'app Musique et piloté depuis FLŌ | ☑ (à tester sur iPhone) |
 | Windows : utiliser le dossier Musique | ☑ |
+| Analyse audio en arrière-plan : tempo et grille, tonalité (Camelot), énergie, intro et outro | ☑ |
+| AutoRemix DJ (tempos calés ±8 %, 16 temps sur la grille, 8 si tonalités éloignées), Cinematic (12 à 25 s sur l'outro), Smart (choix par enchaînement) | ☑ |
+| Smart Queue : tempo, tonalité et énergie proches | ☑ |
+| TikTok : versions communautaires (bass boosted, slowed, ultra slowed, sped up, 8D, remix) toujours gardées à part ; sons favoris lus par titre, une seule entrée par son ; déjà dans FLŌ ou Apple Music = trouvé, sans retéléchargement | ☑ |
 | Publication : release GitHub automatique, paquet Microsoft Store (MSIX), fiche et captures | ☑ voir `docs/publication.md` |
 
 ## Tests restant à faire sur appareils réels
@@ -49,4 +53,4 @@ Statut : ☑ fait · ◐ partiel · ☐ à faire.
 
 ## Ensuite (phase 2+)
 
-Moteur Rust (analyse BPM et énergie) pour les modes AutoRemix DJ, Cinematic et Smart ; empreintes Chromaprint ; extension de partage iOS (Smart Import) ; widgets iOS et Dynamic Island ; connecteurs officiels (MusicKit…) ; macOS et Android.
+Empreintes Chromaprint ; extension de partage iOS (Smart Import) ; widgets iOS et Dynamic Island ; connecteurs officiels (MusicKit…) ; macOS et Android.
