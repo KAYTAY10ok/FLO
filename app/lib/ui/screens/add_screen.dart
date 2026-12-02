@@ -531,7 +531,7 @@ class _OfflineCountPickerState extends State<OfflineCountPicker> {
           Center(
             child: Text(
               _count == total ? context.tr('Tous · $_count sons', 'All · $_count sounds') : context.tr('$_count sons', '$_count sounds'),
-              style: t.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
+              style: t.textTheme.headlineMedium,
             ),
           ),
           if (total > 1)

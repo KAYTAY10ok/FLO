@@ -42,7 +42,11 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     } else {
       final stage = _Stage(
         topBar: _topBar(context, track),
-        info: _info(context, track),
+        // Grand écran : titre et commandes sur une largeur confortable, centrés.
+        info: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 860), child: _info(context, track)),
+        ),
       );
       body = wide
           ? Row(children: [
@@ -102,7 +106,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 track.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: t.textTheme.displaySmall?.copyWith(fontSize: wide ? 56 : 42, height: 1.0, fontWeight: FontWeight.w900, letterSpacing: -1.6),
+                style: t.textTheme.displaySmall?.copyWith(fontSize: wide ? 48 : 34, height: 1.05, fontWeight: FontWeight.w700, letterSpacing: -0.9),
               ),
               const SizedBox(height: 6),
               Text(track.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleMedium?.copyWith(color: t.colorScheme.onSurface.withValues(alpha: 0.7))),
@@ -142,7 +146,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   Widget _compactPanel(BuildContext context, Track track) => Column(children: [
         ListTile(
           leading: Artwork(artwork: track.artwork, size: 48, radius: FloRadius.xs, seed: track.title),
-          title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+          title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
           subtitle: Text(track.displayArtist, maxLines: 1),
           trailing: const FavoriteButton(),
         ),
@@ -406,7 +410,7 @@ class _LyricsViewState extends State<LyricsView> {
                 child: AnimatedDefaultTextStyle(
                   duration: const Duration(milliseconds: 250),
                   style: (lyrics.synced ? t.textTheme.headlineSmall : t.textTheme.titleMedium)!.copyWith(
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     color: !lyrics.synced
                         ? t.colorScheme.onSurface
                         : active
