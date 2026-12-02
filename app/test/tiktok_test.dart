@@ -93,6 +93,29 @@ void main() {
       expect(soundIdFromUrl('https://www.tiktok.com/@x/video/1'), isNull);
     });
 
+    test('cookies : expiration toujours en millisecondes (WebView2 donne des secondes, −1 = session)', () {
+      expect(cookieExpiryMs(1767225600), 1767225600000, reason: 'secondes (WebView2)');
+      expect(cookieExpiryMs(1767225600.5), 1767225600500);
+      expect(cookieExpiryMs(1767225600000), 1767225600000, reason: 'déjà en millisecondes (WebKit)');
+      expect(cookieExpiryMs(-1), isNull, reason: 'cookie de session');
+      expect(cookieExpiryMs(0), isNull);
+      expect(cookieExpiryMs(null), isNull);
+    });
+
+    test('profil : lien /@pseudo et infos du compte (passport)', () {
+      expect(profileIdFromUrl('https://www.tiktok.com/@gab.music_2?lang=fr'), 'gab.music_2');
+      expect(profileIdFromUrl('/@lina'), 'lina');
+      expect(profileIdFromUrl('https://www.tiktok.com/foryou'), isNull);
+      final acct = parsePassportAccount({
+        'data': {'username': 'gab', 'screen_name': 'Gab', 'avatar_url': 'https://p16/gab.jpeg', 'sec_user_id': 'MS4'},
+        'message': 'success',
+      })!;
+      expect(acct.uniqueId, 'gab');
+      expect(acct.nickname, 'Gab');
+      expect(acct.avatar, 'https://p16/gab.jpeg');
+      expect(parsePassportAccount({'data': {'error_code': 1}, 'message': 'error'}), isNull, reason: 'pas connecté');
+    });
+
     test('taille estimée : ≈ 128 kbit/s', () {
       const s = TikTokSound(id: '1', title: 'a', duration: Duration(seconds: 60));
       expect(s.estimatedBytes, 60 * 16000 + 32000);

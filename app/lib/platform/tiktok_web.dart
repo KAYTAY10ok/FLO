@@ -60,9 +60,11 @@ class TikTokWeb implements TikTokBridge {
           'value': '${c.value ?? ''}',
           'domain': c.domain,
           'path': c.path ?? '/',
-          'expires': c.expiresDate,
+          // Toujours en millisecondes (WebView2 donne des secondes).
+          'expires': cookieExpiryMs(c.expiresDate),
           'secure': c.isSecure ?? true,
           'httpOnly': c.isHttpOnly ?? false,
+          'sameSite': c.sameSite?.toNativeValue(),
         },
     ];
     return hasTikTokSession(list) ? jsonEncode(list) : null;
@@ -77,21 +79,32 @@ class TikTokWeb implements TikTokBridge {
     await m.deleteCookies(url: _site);
   }
 
+  static String? _sessionId(List<Map> cookies) =>
+      cookies.where((c) => c['name'] == 'sessionid' && '${c['value'] ?? ''}'.isNotEmpty).map((c) => '${c['value']}').firstOrNull;
+
+  /// Remet la session du compte dans les vues web, sauf si elle y est déjà.
   static Future<void> _restore(String session) async {
-    await clearSession();
+    final wanted = (jsonDecode(session) as List).cast<Map>();
     final m = _cookies;
-    for (final c in (jsonDecode(session) as List).cast<Map>()) {
+    final current = [for (final c in await m.getCookies(url: _site)) {'name': c.name, 'value': '${c.value ?? ''}'}];
+    final id = _sessionId(wanted);
+    if (id != null && _sessionId(current) == id) return; // déjà connecté avec ce compte
+    await clearSession();
+    for (final c in wanted) {
       final value = '${c['value'] ?? ''}';
       if (value.isEmpty) continue;
+      final sameSite = HTTPCookieSameSitePolicy.fromNativeValue(c['sameSite'] as String?);
       await m.setCookie(
         url: _site,
         name: c['name'] as String,
         value: value,
         domain: (c['domain'] as String?) ?? '.tiktok.com',
         path: (c['path'] as String?) ?? '/',
-        expiresDate: c['expires'] as int?,
+        // Anciennes sessions : expirations parfois enregistrées en secondes.
+        expiresDate: cookieExpiryMs(c['expires']),
         isSecure: c['secure'] as bool? ?? true,
         isHttpOnly: c['httpOnly'] as bool? ?? false,
+        sameSite: sameSite,
       );
     }
   }
@@ -167,17 +180,17 @@ class TikTokWeb implements TikTokBridge {
   // ------------------------------------------------------------ TikTokBridge
 
   @override
-  Future<TikTokProfile> profile(String session) => _page(session, 'https://www.tiktok.com/profile', (page) async {
+  Future<TikTokProfile> profile(String session) => _page(session, 'https://www.tiktok.com/', (page) async {
         await page.wait(const Duration(seconds: 2));
-        final data = await page.universalData();
-        final found = parseProfile(data);
+        final found = await page.findProfile();
         if (found != null) return found;
-        // Repli : /profile redirige vers /@pseudo.
         final url = (await page.c.getUrl())?.toString() ?? '';
-        final id = RegExp(r'tiktok\.com/@([^/?#]+)').firstMatch(url)?.group(1);
-        if (id == null) throw TikTokException('Session TikTok expirée : reconnecte le compte', sessionExpired: true);
-        return TikTokProfile(uniqueId: Uri.decodeComponent(id));
+        if (url.contains('/login')) throw TikTokException('Session TikTok expirée : reconnecte le compte', sessionExpired: true);
+        throw TikTokException('Profil TikTok introuvable (page : $url)');
       });
+
+  /// Profil du compte connecté dans une vue web visible (juste après la connexion).
+  static Future<TikTokProfile?> profileIn(InAppWebViewController c) => _Page(c).findProfile();
 
   @override
   Future<List<TikTokSound>> favoriteSounds(String session, TikTokProfile who, {int? max, void Function(int count)? progress}) =>
@@ -234,6 +247,38 @@ class _Page {
   final InAppWebViewController c;
 
   Future<void> wait(Duration d) => Future<void>.delayed(d);
+
+  /// Compte connecté : données de la page, lien du profil, ou infos du compte.
+  Future<TikTokProfile?> findProfile() async {
+    final fromData = parseProfile(await universalData());
+    if (fromData != null) return fromData;
+    final fromUrl = profileIdFromUrl((await c.getUrl())?.toString() ?? '');
+    if (fromUrl != null) return TikTokProfile(uniqueId: fromUrl);
+    final link = await c.evaluateJavascript(source: '''
+      (function () {
+        var a = document.querySelector('a[data-e2e="nav-profile"]') || document.querySelector('[data-e2e="profile-icon"]')?.closest('a');
+        return a ? a.getAttribute('href') : null;
+      })()''');
+    final fromLink = link is String ? profileIdFromUrl(link) : null;
+    // Infos du compte (même requête que le site pour l'utilisateur connecté).
+    await c.evaluateJavascript(source: '''
+      window.__floAcct = null;
+      fetch('/passport/web/account/info/?aid=1988', { credentials: 'include' })
+        .then(function (r) { return r.text(); })
+        .then(function (t) { window.__floAcct = t; })
+        .catch(function () { window.__floAcct = ''; });''');
+    for (var i = 0; i < 20; i++) {
+      await wait(const Duration(milliseconds: 250));
+      final raw = await c.evaluateJavascript(source: 'window.__floAcct');
+      if (raw is! String) continue;
+      try {
+        final acct = parsePassportAccount(jsonDecode(raw));
+        if (acct != null) return acct;
+      } catch (_) {}
+      break;
+    }
+    return fromLink == null ? null : TikTokProfile(uniqueId: fromLink);
+  }
 
   Future<Object?> universalData() async {
     final raw = await c.evaluateJavascript(source: '''

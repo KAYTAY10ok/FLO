@@ -199,12 +199,13 @@ Future<void> _connectTikTok(BuildContext context) async {
     showSnack(context, context.tr('TikTok demande WebView2 (Windows) : installe « Microsoft Edge WebView2 Runtime ».', 'TikTok needs WebView2 (Windows): install “Microsoft Edge WebView2 Runtime”.'));
     return;
   }
-  final session = await TikTokLoginScreen.open(context);
-  if (session == null || !context.mounted) return;
+  final login = await TikTokLoginScreen.open(context);
+  if (login == null || !context.mounted) return;
+  final (session, profile) = login;
   // Tout se fait en arrière-plan ; on montre directement les sons qui arrivent.
   showSnack(context, context.tr('Connecté ! Récupération de tes sons favoris…', 'Connected! Fetching your favorite sounds…'));
   try {
-    final a = await service.connectTikTok(session);
+    final a = await service.connectTikTok(session, profile: profile);
     if (!context.mounted) return;
     final n = service.favoritesOf(a);
     showSnack(context, context.tr('${a.name} : $n son(s) favori(s) prêts à écouter', '${a.name}: $n favorite sound(s) ready to play'));
