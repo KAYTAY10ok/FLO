@@ -6,6 +6,8 @@ import '../../core/accounts_service.dart';
 import '../../core/library.dart';
 import '../../core/models.dart';
 import '../../core/smart_import.dart';
+import '../../core/storage.dart';
+import '../../player/player_controller.dart';
 import '../i18n.dart';
 import '../navigation.dart';
 import '../widgets/common.dart';
@@ -28,6 +30,7 @@ class AddScreen extends StatelessWidget {
     final accounts = service.accounts;
     final account = accountId == null ? null : accounts.where((a) => a.id == accountId).firstOrNull;
     final items = service.suggestions(accountId: accountId);
+    final tiktoks = accounts.where((a) => a.platform == SocialPlatform.tiktok && (accountId == null || a.id == accountId)).toList();
     final t = Theme.of(context);
     final width = MediaQuery.sizeOf(context).width;
     return Scaffold(
@@ -51,6 +54,7 @@ class AddScreen extends StatelessWidget {
               ),
             ),
           ),
+        for (final a in tiktoks) ..._tiktokSection(context, a, width),
         if (items.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: Padding(
@@ -91,7 +95,7 @@ class AddScreen extends StatelessWidget {
               delegate: SliverChildBuilderDelegate(childCount: items.length, (context, i) => _FavoriteCard(find: items[i])),
             ),
           ),
-        ] else if (accounts.isNotEmpty)
+        ] else if (accounts.isNotEmpty && tiktoks.isEmpty)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.all(24),
@@ -105,6 +109,95 @@ class AddScreen extends StatelessWidget {
         const SliverToBoxAdapter(child: SizedBox(height: 140)),
       ]),
     );
+  }
+
+  /// Sons favoris TikTok d'un compte : écoute en ligne, ou hors ligne après téléchargement.
+  List<Widget> _tiktokSection(BuildContext context, Account a, double width) {
+    final service = context.watch<AccountsService>();
+    final sounds = service.soundsOf(a);
+    final t = Theme.of(context);
+    final syncing = service.syncing.contains(a.id);
+    final library = context.read<Library>();
+    final offline = sounds.where((s) => !library.isCloud(s)).length;
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 16, 4),
+          child: Row(children: [
+            CircleAvatar(
+              radius: 18,
+              backgroundImage: a.avatar == null ? null : NetworkImage(a.avatar!),
+              child: a.avatar == null ? const Icon(Icons.music_video_rounded, size: 18) : null,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(context.tr('Sons favoris', 'Favorite sounds'), style: t.textTheme.titleLarge),
+                Text(
+                  syncing
+                      ? context.tr('${a.name} · récupération… ${service.syncProgress[a.id] ?? 0}', '${a.name} · fetching… ${service.syncProgress[a.id] ?? 0}')
+                      : context.tr('${a.name} · ${sounds.length} son(s) · $offline hors ligne', '${a.name} · ${sounds.length} sound(s) · $offline offline'),
+                  style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                ),
+              ]),
+            ),
+            if (syncing) const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+          ]),
+        ),
+      ),
+      if (sounds.isNotEmpty)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Wrap(spacing: 8, runSpacing: 8, children: [
+              FilledButton.icon(
+                onPressed: () => context.read<PlayerController>().playTracks(sounds),
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: Text(context.tr('Tout écouter', 'Play all')),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: () => context.read<PlayerController>().playTracks(sounds, shuffle: true),
+                icon: const Icon(Icons.shuffle_rounded),
+                label: Text(context.tr('Aléatoire', 'Shuffle')),
+              ),
+              if (service.cloudQueued > 0)
+                FilledButton.tonalIcon(
+                  onPressed: service.cancelSoundDownloads,
+                  icon: const Icon(Icons.stop_rounded),
+                  label: Text(context.tr('Arrêter (${service.cloudQueued})', 'Stop (${service.cloudQueued})')),
+                )
+              else if (offline < sounds.length)
+                FilledButton.tonalIcon(
+                  onPressed: () => showOfflineSheet(context, a),
+                  icon: const Icon(Icons.download_for_offline_rounded),
+                  label: Text(context.tr('Hors ligne', 'Offline')),
+                ),
+            ]),
+          ),
+        ),
+      if (sounds.isEmpty && !syncing)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+            child: Text(
+              service.lastError ?? context.tr('Aucun son favori trouvé. Ajoute des sons en favori sur TikTok puis actualise (↻ dans Comptes).', 'No favorite sound found. Favorite sounds on TikTok, then refresh (↻ in Accounts).'),
+              style: t.textTheme.bodySmall,
+            ),
+          ),
+        ),
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        sliver: SliverGrid(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: width >= 1100 ? 6 : (width >= 840 ? 5 : (width >= 560 ? 4 : 3)),
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 10,
+            childAspectRatio: 0.74,
+          ),
+          delegate: SliverChildBuilderDelegate(childCount: sounds.length, (context, i) => _SoundCard(sounds: sounds, index: i, account: a)),
+        ),
+      ),
+    ];
   }
 
   Future<void> _addAll(BuildContext context, List<Find> items) async {
@@ -214,6 +307,242 @@ class _FavoriteCard extends StatelessWidget {
       case 'hide':
         library.deleteFind(find);
     }
+  }
+}
+
+/// Un son favori : image (photo de l'auteur), nom, auteur ; touche pour écouter.
+class _SoundCard extends StatelessWidget {
+  const _SoundCard({required this.sounds, required this.index, required this.account});
+  final List<Track> sounds;
+  final int index;
+  final Account account;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = sounds[index];
+    final t = Theme.of(context);
+    final library = context.read<Library>();
+    final service = context.watch<AccountsService>();
+    final state = service.cloudDownloads[s.id];
+    final playing = context.select<PlayerController, bool>((p) => p.current?.id == s.id);
+    final cloud = library.isCloud(s);
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => context.read<PlayerController>().playTracks(sounds, start: index),
+      onLongPress: () => _menu(context),
+      onSecondaryTap: () => _menu(context),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: Stack(fit: StackFit.expand, children: [
+            Artwork(artwork: s.artwork, radius: 12, seed: s.title, icon: Icons.music_note_rounded, fill: true),
+            if (playing)
+              DecoratedBox(
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: Colors.black45),
+                child: const Center(child: Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 32)),
+              ),
+            Positioned(
+              right: 6,
+              bottom: 6,
+              child: CircleAvatar(
+                radius: 12,
+                backgroundColor: Colors.black54,
+                child: state == 'running' || state == 'queued'
+                    ? const SizedBox.square(dimension: 12, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : Icon(
+                        state != null ? Icons.error_outline_rounded : (cloud ? Icons.cloud_outlined : Icons.download_done_rounded),
+                        size: 14,
+                        color: Colors.white,
+                      ),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 6),
+        Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+        Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+      ]),
+    );
+  }
+
+  Future<void> _menu(BuildContext context) async {
+    final s = sounds[index];
+    final library = context.read<Library>();
+    final service = context.read<AccountsService>();
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: const Icon(Icons.play_arrow_rounded), title: Text(context.tr('Écouter', 'Play')), onTap: () => Navigator.pop(sheet, 'play')),
+          ListTile(leading: const Icon(Icons.queue_music_rounded), title: Text(context.tr('Lire ensuite', 'Play next')), onTap: () => Navigator.pop(sheet, 'next')),
+          if (library.isCloud(s))
+            ListTile(
+              leading: const Icon(Icons.download_rounded),
+              title: Text(context.tr('Télécharger (hors ligne)', 'Download (offline)')),
+              subtitle: Text('≈ ${formatBytes(service.estimateBytes([s]))}'),
+              onTap: () => Navigator.pop(sheet, 'download'),
+            ),
+          ListTile(leading: const Icon(Icons.open_in_new_rounded), title: Text(context.tr('Ouvrir dans TikTok', 'Open in TikTok')), onTap: () => Navigator.pop(sheet, 'open')),
+        ]),
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+    final player = context.read<PlayerController>();
+    switch (choice) {
+      case 'play':
+        await player.playTracks(sounds, start: index);
+      case 'next':
+        player.playNext([s]);
+      case 'download':
+        service.downloadSounds([s]);
+      case 'open':
+        final url = library.cloudOf(s.id)?.pageUrl;
+        if (url != null) await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    }
+  }
+}
+
+/// Choix du nombre de sons à garder hors ligne : un curseur à glisser
+/// (repères 50, 100, 200, 300, tous), avec l'espace nécessaire et disponible.
+Future<void> showOfflineSheet(BuildContext context, Account a) async {
+  final service = context.read<AccountsService>();
+  final library = context.read<Library>();
+  final todo = service.soundsOf(a).where(library.isCloud).toList();
+  if (todo.isEmpty) return;
+  final free = await freeDiskSpace(library.paths.musicDir.path);
+  final limit = library.storageLimitBytes;
+  int? room;
+  if (free != null) room = free - minDeviceFreeBytes;
+  if (limit != null) {
+    final left = limit - library.libraryUsedBytes;
+    room = room == null ? left : (left < room ? left : room);
+  }
+  if (!context.mounted) return;
+  final pick = await showModalBottomSheet<int>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheet) => OfflineCountPicker(
+      total: todo.length,
+      room: room,
+      sizeOf: (n) => service.estimateBytes(todo.take(n)),
+    ),
+  );
+  if (pick != null && pick > 0) service.downloadSounds(todo.take(pick));
+}
+
+/// Curseur « combien de sons hors ligne » : glisse de gauche à droite.
+class OfflineCountPicker extends StatefulWidget {
+  const OfflineCountPicker({super.key, required this.total, required this.sizeOf, this.room});
+  final int total;
+
+  /// Place disponible (limite FLŌ et 1 Go libre), null si inconnue.
+  final int? room;
+  final int Function(int count) sizeOf;
+
+  @override
+  State<OfflineCountPicker> createState() => _OfflineCountPickerState();
+}
+
+class _OfflineCountPickerState extends State<OfflineCountPicker> {
+  late int _count;
+
+  static const _marks = [50, 100, 200, 300];
+
+  /// Le plus grand nombre de sons qui tient dans la place disponible.
+  int get _fitting {
+    final room = widget.room;
+    if (room == null) return widget.total;
+    var lo = 0, hi = widget.total;
+    while (lo < hi) {
+      final mid = (lo + hi + 1) ~/ 2;
+      if (widget.sizeOf(mid) <= room) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return lo;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final start = widget.total < 100 ? widget.total : 100;
+    _count = start < _fitting ? start : _fitting;
+    if (_count == 0) _count = widget.total < 1 ? 0 : 1;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final total = widget.total;
+    final size = widget.sizeOf(_count);
+    final fits = widget.room == null || size <= widget.room!;
+    final marks = [for (final m in _marks) if (m < total) m, total];
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(context.tr('Écouter hors ligne', 'Listen offline'), style: t.textTheme.titleLarge),
+          const SizedBox(height: 4),
+          Text(context.tr('Glisse pour choisir combien de sons garder sur l\'appareil (les plus récents d\'abord).',
+              'Slide to choose how many sounds to keep on the device (most recent first).'), style: t.textTheme.bodySmall),
+          const SizedBox(height: 20),
+          Center(
+            child: Text(
+              _count == total ? context.tr('Tous · $_count sons', 'All · $_count sounds') : context.tr('$_count sons', '$_count sounds'),
+              style: t.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ),
+          if (total > 1)
+            Slider(
+              key: const ValueKey('offline-count'),
+              value: _count.toDouble(),
+              min: 1,
+              max: total.toDouble(),
+              divisions: total - 1,
+              label: '$_count',
+              onChanged: (v) => setState(() => _count = v.round()),
+            ),
+          // Repères rapides : 50, 100, 200, 300, tous.
+          Wrap(spacing: 8, runSpacing: 4, alignment: WrapAlignment.center, children: [
+            for (final m in marks)
+              ChoiceChip(
+                label: Text(m == total ? context.tr('Tous', 'All') : '$m'),
+                selected: _count == m,
+                onSelected: (_) => setState(() => _count = m),
+              ),
+          ]),
+          const SizedBox(height: 12),
+          Text(
+            [
+              '≈ ${formatBytes(size)}',
+              if (widget.room != null) context.tr('place disponible : ${formatBytes(widget.room! < 0 ? 0 : widget.room!)}', 'room available: ${formatBytes(widget.room! < 0 ? 0 : widget.room!)}'),
+            ].join(' · '),
+            style: t.textTheme.bodyMedium?.copyWith(color: fits ? t.colorScheme.onSurfaceVariant : t.colorScheme.error),
+          ),
+          if (!fits)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(context.tr('Pas assez de place : $_fitting son(s) au maximum.', 'Not enough room: $_fitting sound(s) at most.'),
+                  style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.error)),
+            ),
+          const SizedBox(height: 16),
+          // Boutons : passent à la ligne sur un écran étroit.
+          OverflowBar(alignment: MainAxisAlignment.end, spacing: 8, overflowAlignment: OverflowBarAlignment.end, children: [
+            if (!fits && _fitting > 0)
+              TextButton(onPressed: () => setState(() => _count = _fitting), child: Text(context.tr('Ajuster ($_fitting)', 'Fit ($_fitting)'))),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('Annuler', 'Cancel'))),
+            FilledButton.icon(
+              onPressed: fits && _count > 0 ? () => Navigator.pop(context, _count) : null,
+              icon: const Icon(Icons.download_rounded),
+              label: Text(context.tr('Télécharger', 'Download')),
+            ),
+          ]),
+        ]),
+      ),
+    );
   }
 }
 

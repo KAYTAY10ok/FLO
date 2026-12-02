@@ -7,6 +7,7 @@ import 'package:flo/core/library.dart';
 import 'package:flo/core/paths.dart';
 import 'package:flo/core/settings.dart';
 import 'package:flo/core/smart_import.dart';
+import 'package:flo/core/tiktok.dart';
 import 'package:flo/platform/window_service.dart';
 import 'package:flo/player/player_controller.dart';
 import 'package:flo/ui/app.dart';
@@ -284,6 +285,40 @@ void main() {
     expect(find.text('Tes favoris (2)'), findsOneWidget);
     expect(find.text('Lune'), findsOneWidget);
     expect(find.text('Sora - Ambre'), findsOneWidget);
+  });
+
+  testWidgets('iPhone : sons favoris TikTok, écoute en ligne et curseur hors ligne', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app());
+    final id = library.db.createAccount(SocialPlatform.tiktok, '@gab', auth: '{"session":"[]","uniqueId":"gab"}');
+    await tester.runAsync(() => library.addCloudSounds([
+          for (var i = 0; i < 3; i++)
+            TikTokSound(id: '800$i', title: 'Son favori $i', author: 'auteur$i', duration: const Duration(seconds: 40), playUrl: 'https://sf/son$i.mp3'),
+        ], accountId: id));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Comptes').first);
+    await tester.pumpAndSettle();
+    expect(find.text('@gab'), findsOneWidget);
+    expect(find.textContaining('3 son(s) favori(s)'), findsOneWidget);
+    await tester.tap(find.text('@gab'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sons favoris'), findsOneWidget);
+    expect(find.text('Son favori 0'), findsOneWidget);
+    expect(find.text('auteur0'), findsOneWidget);
+    expect(find.text('Tout écouter'), findsOneWidget);
+    await tester.tap(find.text('Son favori 1'));
+    await tester.pumpAndSettle();
+    expect(player.current?.title, 'Son favori 1');
+    expect(library.playable(player.current!), 'https://sf/son1.mp3');
+    // Mesure de l'espace libre (vraie entrée-sortie) avant d'ouvrir le curseur.
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Hors ligne'));
+      await Future<void>.delayed(const Duration(seconds: 1));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Écouter hors ligne'), findsOneWidget);
+    expect(find.byType(Slider), findsOneWidget);
+    expect(find.text('Tous · 3 sons'), findsOneWidget);
   });
 
   testWidgets('Premier lancement : introduction puis accueil', (tester) async {

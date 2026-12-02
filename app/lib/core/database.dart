@@ -165,6 +165,23 @@ class FloDatabase {
         PRAGMA user_version = 5;
       ''');
     }
+    if (v < 6) {
+      // Sons en ligne (favoris TikTok) : écoutés depuis le cloud ou téléchargés.
+      _db.execute('''
+        CREATE TABLE cloud_tracks (
+          track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+          platform TEXT NOT NULL,
+          remote_id TEXT NOT NULL,
+          url TEXT,
+          page_url TEXT,
+          account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+          position INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE UNIQUE INDEX cloud_remote ON cloud_tracks(platform, remote_id);
+        PRAGMA user_version = 6;
+      ''');
+    }
   }
 
   // ---------------------------------------------------------------- Titres
@@ -426,6 +443,41 @@ class FloDatabase {
   /// État de téléchargement : null, `queued`, `running`, `failed:raison`.
   void setFindDownload(int id, String? state) => _db.execute('UPDATE finds SET download = ? WHERE id = ?', [state, id]);
 
+  // ---------------------------------------------------------- Sons en ligne
+
+  /// Liens audio des sons en ligne : id du titre → (plateforme, id distant, lien, page, compte, position).
+  Map<int, CloudSource> cloudSources() => {
+        for (final r in _db.select('SELECT * FROM cloud_tracks'))
+          r['track_id'] as int: CloudSource(
+            trackId: r['track_id'] as int,
+            platform: r['platform'] as String,
+            remoteId: r['remote_id'] as String,
+            url: r['url'] as String?,
+            pageUrl: r['page_url'] as String?,
+            accountId: r['account_id'] as int?,
+            position: r['position'] as int,
+          ),
+      };
+
+  int? cloudTrackId(String platform, String remoteId) {
+    final rs = _db.select('SELECT track_id FROM cloud_tracks WHERE platform = ? AND remote_id = ?', [platform, remoteId]);
+    return rs.isEmpty ? null : rs.first['track_id'] as int;
+  }
+
+  void upsertCloud(int trackId, {required String platform, required String remoteId, String? url, String? pageUrl, int? accountId, int position = 0}) =>
+      _db.execute('''
+        INSERT INTO cloud_tracks (track_id, platform, remote_id, url, page_url, account_id, position, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(track_id) DO UPDATE SET url = COALESCE(excluded.url, url), page_url = COALESCE(excluded.page_url, page_url),
+          account_id = COALESCE(account_id, excluded.account_id), position = excluded.position, updated_at = excluded.updated_at
+      ''', [trackId, platform, remoteId, url, pageUrl, accountId, position, DateTime.now().millisecondsSinceEpoch]);
+
+  /// Le son a été téléchargé : le titre pointe désormais vers le fichier local.
+  void setTrackFile(int id, {required String path, required int fileSize, required String format, bool ownedCopy = true}) => _db.execute(
+      'UPDATE tracks SET path = ?, file_size = ?, format = ?, owned_copy = ? WHERE id = ?', [path, fileSize, format, ownedCopy ? 1 : 0, id]);
+
+  void setTrackArtwork(int id, String artwork) => _db.execute('UPDATE tracks SET artwork = ? WHERE id = ?', [artwork, id]);
+
   // ---------------------------------------------------------------- Comptes
 
   List<Account> accounts() => _db
@@ -507,4 +559,16 @@ class FloDatabase {
 
   /// Accès direct pour la sauvegarde/restauration.
   Database get raw => _db;
+}
+
+/// Source en ligne d'un titre (son TikTok écouté depuis le cloud).
+class CloudSource {
+  const CloudSource({required this.trackId, required this.platform, required this.remoteId, this.url, this.pageUrl, this.accountId, this.position = 0});
+  final int trackId;
+  final String platform;
+  final String remoteId;
+  final String? url;
+  final String? pageUrl;
+  final int? accountId;
+  final int position;
 }

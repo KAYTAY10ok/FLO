@@ -4,6 +4,7 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   desktop_drop
+  flutter_inappwebview_windows
   media_kit_libs_windows_audio
   url_launcher_windows
   share_plus

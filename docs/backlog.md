@@ -44,6 +44,8 @@ Statut : ☑ fait · ◐ partiel · ☐ à faire.
 | AutoRemix DJ (tempos calés ±8 %, 16 temps sur la grille, 8 si tonalités éloignées), Cinematic (12 à 25 s sur l'outro), Smart (choix par enchaînement) | ☑ |
 | Smart Queue : tempo, tonalité et énergie proches | ☑ |
 | TikTok : versions communautaires (bass boosted, slowed, ultra slowed, sped up, 8D, remix) toujours gardées à part ; sons favoris lus par titre, une seule entrée par son ; déjà dans FLŌ ou Apple Music = trouvé, sans retéléchargement | ☑ |
+| Comptes YouTube (connexion Google) : vidéos aimées proposées avec nom et miniature ; téléchargement sur PC | ☑ |
+| TikTok : connexion dans l'app (vraie page TikTok, session gardée) ; sons favoris lus en arrière-plan avec nom et photo de l'auteur ; écoute en ligne (écran éteint, enchaînement) ; hors ligne au curseur (50/100/200/300/tous) selon la place | ☑ (à tester avec un vrai compte) |
 | Publication : release GitHub automatique, paquet Microsoft Store (MSIX), fiche et captures | ☑ voir `docs/publication.md` |
 
 ## Tests restant à faire sur appareils réels
