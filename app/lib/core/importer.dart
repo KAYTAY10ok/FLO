@@ -79,6 +79,21 @@ ScannedFile scanFile(String path, String artworkDir) {
   final size = file.existsSync() ? file.lengthSync() : 0;
   final fallback = _fromFilename(p.basenameWithoutExtension(path));
   String? sidecar;
+  // Pochette à côté du fichier (ex. miniature enregistrée par yt-dlp).
+  String? sidecarArt;
+  for (final ext in const ['.jpg', '.jpeg', '.png', '.webp']) {
+    final img = File(p.setExtension(path, ext));
+    if (img.existsSync()) {
+      try {
+        final bytes = img.readAsBytesSync();
+        final name = '${sha1.convert(bytes)}$ext';
+        final out = File(p.join(artworkDir, name));
+        if (!out.existsSync()) out.writeAsBytesSync(bytes);
+        sidecarArt = name;
+      } catch (_) {}
+      break;
+    }
+  }
   final lrc = File(p.setExtension(path, '.lrc'));
   if (lrc.existsSync()) {
     try {
@@ -109,7 +124,7 @@ ScannedFile scanFile(String path, String artworkDir) {
       trackNumber: m.trackNumber,
       discNumber: m.discNumber,
       durationMs: m.duration?.inMilliseconds ?? 0,
-      artwork: art,
+      artwork: art ?? sidecarArt,
       fileSize: size,
       format: ext,
       bitrate: m.bitrate,
@@ -125,6 +140,7 @@ ScannedFile scanFile(String path, String artworkDir) {
       fileSize: size,
       format: ext,
       lyrics: sidecar,
+      artwork: sidecarArt,
     );
   }
 }
@@ -132,6 +148,8 @@ ScannedFile scanFile(String path, String artworkDir) {
 /// « 01 - Artiste - Titre » → (Artiste, Titre).
 (String, String) _fromFilename(String name) {
   var n = name.replaceAll('_', ' ').trim();
+  // « Artiste - Titre [identifiant] » (téléchargements) : on retire l'identifiant.
+  n = n.replaceFirst(RegExp(r'\s*\[[A-Za-z0-9_-]{6,}\]$'), '');
   n = n.replaceFirst(RegExp(r'^\d{1,3}\s*[-.)]\s*'), '');
   final parts = n.split(RegExp(r'\s+[-–—]\s+'));
   if (parts.length >= 2) return (parts.first.trim(), parts.sublist(1).join(' - ').trim());

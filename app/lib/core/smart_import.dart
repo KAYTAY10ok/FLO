@@ -36,11 +36,14 @@ List<String> extractUrls(String text) => _urlPattern
     .toList();
 
 class FindEntry {
-  const FindEntry({required this.url, required this.kind, this.date, this.title});
+  const FindEntry({required this.url, required this.kind, this.date, this.title, this.thumbnail, this.author, this.accountId});
   final String url;
   final FindKind kind;
   final DateTime? date;
   final String? title;
+  final String? thumbnail;
+  final String? author;
+  final int? accountId;
   SocialPlatform get platform => detectPlatform(url);
 }
 

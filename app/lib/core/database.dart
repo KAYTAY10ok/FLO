@@ -17,7 +17,7 @@ class FloDatabase {
   factory FloDatabase.inMemory() => FloDatabase._(sqlite3.openInMemory());
 
   final Database _db;
-  static const schemaVersion = 4;
+  static const schemaVersion = 5;
 
   void dispose() => _db.close();
 
@@ -146,6 +146,23 @@ class FloDatabase {
         ALTER TABLE finds ADD COLUMN caption TEXT;
         ALTER TABLE finds ADD COLUMN author TEXT;
         PRAGMA user_version = 4;
+      ''');
+    }
+    if (v < 5) {
+      _db.execute('''
+        CREATE TABLE accounts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          platform TEXT NOT NULL,
+          name TEXT NOT NULL,
+          avatar TEXT,
+          auth TEXT,
+          synced_at INTEGER,
+          created_at INTEGER NOT NULL
+        );
+        ALTER TABLE finds ADD COLUMN thumbnail TEXT;
+        ALTER TABLE finds ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;
+        ALTER TABLE finds ADD COLUMN download TEXT;
+        PRAGMA user_version = 5;
       ''');
     }
   }
@@ -383,6 +400,9 @@ class FloDatabase {
             external: r['external'] as String?,
             caption: r['caption'] as String?,
             author: r['author'] as String?,
+            thumbnail: r['thumbnail'] as String?,
+            accountId: r['account_id'] as int?,
+            download: r['download'] as String?,
           ))
       .toList();
 
@@ -390,16 +410,51 @@ class FloDatabase {
   int addFinds(Iterable<FindEntry> entries) {
     final before = _db.select('SELECT COUNT(*) AS c FROM finds').first['c'] as int;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final stmt = _db.prepare('INSERT OR IGNORE INTO finds (url, kind, title, saved_at, added_at) VALUES (?, ?, ?, ?, ?)');
+    final stmt = _db.prepare(
+        'INSERT OR IGNORE INTO finds (url, kind, title, saved_at, added_at, thumbnail, author, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
     for (final e in entries) {
-      stmt.execute([e.url, e.kind.name, e.title, e.date?.millisecondsSinceEpoch, now]);
+      stmt.execute([e.url, e.kind.name, e.title, e.date?.millisecondsSinceEpoch, now, e.thumbnail, e.author, e.accountId]);
     }
     stmt.close();
     return (_db.select('SELECT COUNT(*) AS c FROM finds').first['c'] as int) - before;
   }
 
-  void setFindPreview(int id, String? caption, String? author) =>
-      _db.execute('UPDATE finds SET caption = ?, author = ? WHERE id = ?', [caption, author, id]);
+  void setFindPreview(int id, String? caption, String? author, {String? thumbnail}) => _db.execute(
+      'UPDATE finds SET caption = ?, author = COALESCE(?, author), thumbnail = COALESCE(?, thumbnail) WHERE id = ?',
+      [caption, author, thumbnail, id]);
+
+  /// État de téléchargement : null, `queued`, `running`, `failed:raison`.
+  void setFindDownload(int id, String? state) => _db.execute('UPDATE finds SET download = ? WHERE id = ?', [state, id]);
+
+  // ---------------------------------------------------------------- Comptes
+
+  List<Account> accounts() => _db
+      .select('SELECT * FROM accounts ORDER BY created_at')
+      .map((r) => Account(
+            id: r['id'] as int,
+            platform: SocialPlatform.values.firstWhere((p) => p.name == r['platform'], orElse: () => SocialPlatform.other),
+            name: r['name'] as String,
+            avatar: r['avatar'] as String?,
+            auth: r['auth'] as String?,
+            syncedAt: r['synced_at'] == null ? null : DateTime.fromMillisecondsSinceEpoch(r['synced_at'] as int),
+          ))
+      .toList();
+
+  int createAccount(SocialPlatform platform, String name, {String? avatar, String? auth}) {
+    _db.execute('INSERT INTO accounts (platform, name, avatar, auth, created_at) VALUES (?, ?, ?, ?, ?)',
+        [platform.name, name, avatar, auth, DateTime.now().millisecondsSinceEpoch]);
+    return _db.lastInsertRowId;
+  }
+
+  void updateAccount(int id, {String? name, String? avatar, String? auth, DateTime? syncedAt}) => _db.execute(
+      'UPDATE accounts SET name = COALESCE(?, name), avatar = COALESCE(?, avatar), auth = COALESCE(?, auth), synced_at = COALESCE(?, synced_at) WHERE id = ?',
+      [name, avatar, auth, syncedAt?.millisecondsSinceEpoch, id]);
+
+  /// Supprime le compte et ses favoris encore « à trouver » (les titres déjà ajoutés restent).
+  void deleteAccount(int id) {
+    _db.execute('DELETE FROM finds WHERE account_id = ? AND track_id IS NULL AND external IS NULL', [id]);
+    _db.execute('DELETE FROM accounts WHERE id = ?', [id]);
+  }
 
   void setFindExternal(int id, String? external) => _db.execute('UPDATE finds SET external = ? WHERE id = ?', [external, id]);
 

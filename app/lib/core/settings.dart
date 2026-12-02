@@ -97,6 +97,28 @@ class Settings extends ChangeNotifier {
   int get storageLimitGb => _prefs.getInt('storageLimitGb') ?? 10;
   set storageLimitGb(int v) => _set('storageLimitGb', v < 0 ? 0 : v);
 
+  // ----------------------------------------------------- Comptes et téléchargements
+
+  /// Identifiants OAuth Google (Google Cloud Console, gratuits) pour YouTube.
+  String get googleDesktopClientId => _prefs.getString('googleDesktopClientId') ?? '';
+  set googleDesktopClientId(String v) => _set('googleDesktopClientId', v.trim());
+  String get googleDesktopClientSecret => _prefs.getString('googleDesktopClientSecret') ?? '';
+  set googleDesktopClientSecret(String v) => _set('googleDesktopClientSecret', v.trim());
+  String get googleIosClientId => _prefs.getString('googleIosClientId') ?? '';
+  set googleIosClientId(String v) => _set('googleIosClientId', v.trim());
+
+  /// Téléchargement automatique des favoris des comptes (PC).
+  bool get autoDownload => _prefs.getBool('autoDownload') ?? false;
+  set autoDownload(bool v) => _set('autoDownload', v);
+
+  /// Navigateur dont yt-dlp reprend la session (pour les vidéos privées) : '' = aucun.
+  String get cookiesBrowser => _prefs.getString('cookiesBrowser') ?? '';
+  set cookiesBrowser(String v) => _set('cookiesBrowser', v);
+
+  /// Dossier où copier aussi les téléchargements (ex. iCloud Drive pour l'iPhone).
+  String get syncFolder => _prefs.getString('syncFolder') ?? '';
+  set syncFolder(String v) => _set('syncFolder', v);
+
   bool get autoGroupDuplicates => _prefs.getBool('autoGroupDuplicates') ?? false;
   set autoGroupDuplicates(bool v) => _set('autoGroupDuplicates', v);
 

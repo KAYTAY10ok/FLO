@@ -1,10 +1,12 @@
 import 'dart:io';
 
 import 'package:flo/analysis/analysis_service.dart';
+import 'package:flo/core/accounts_service.dart';
 import 'package:flo/core/database.dart';
 import 'package:flo/core/library.dart';
 import 'package:flo/core/paths.dart';
 import 'package:flo/core/settings.dart';
+import 'package:flo/core/smart_import.dart';
 import 'package:flo/platform/window_service.dart';
 import 'package:flo/player/player_controller.dart';
 import 'package:flo/ui/app.dart';
@@ -54,6 +56,7 @@ void main() {
       ChangeNotifierProvider.value(value: adaptive),
       ChangeNotifierProvider.value(value: WindowService.instance),
       ChangeNotifierProvider.value(value: AnalysisService(library, settings, decoder: (_, _) async => null)),
+      ChangeNotifierProvider.value(value: AccountsService(library: library, settings: settings)),
     ], child: const FloApp());
   }
 
@@ -261,6 +264,26 @@ void main() {
     await tester.pumpAndSettle();
     final pl = library.playlists.firstWhere((p) => p.name == 'Été');
     expect(library.resolve(pl.trackIds).map((t) => t.title), ['Chanson 2', 'Chanson 3']);
+  });
+
+  testWidgets('iPhone : icône Compte et onglet Ajouter avec les favoris', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app());
+    final id = library.db.createAccount(SocialPlatform.tiktok, 'gab');
+    library.addFinds([
+      FindEntry(url: 'https://www.tiktok.com/music/Lune-7000000000000000001', kind: FindKind.sound, accountId: id),
+      FindEntry(url: 'https://www.youtube.com/watch?v=abcdefghijk', kind: FindKind.like, title: 'Sora - Ambre', accountId: id),
+    ]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Comptes').first);
+    await tester.pumpAndSettle();
+    expect(find.text('gab'), findsOneWidget);
+    expect(find.text('Ajouter un compte'), findsOneWidget);
+    await tester.tap(find.text('gab'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tes favoris (2)'), findsOneWidget);
+    expect(find.text('Lune'), findsOneWidget);
+    expect(find.text('Sora - Ambre'), findsOneWidget);
   });
 
   testWidgets('Premier lancement : introduction puis accueil', (tester) async {

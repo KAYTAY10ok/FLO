@@ -1,7 +1,5 @@
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +10,7 @@ import '../../core/importer.dart';
 import '../../core/library.dart';
 import '../../core/models.dart';
 import '../../core/smart_import.dart';
+import '../../core/social_export.dart';
 import '../../platform/iphone_music.dart';
 import '../../player/player_controller.dart';
 import '../i18n.dart';
@@ -372,35 +371,14 @@ Future<void> importSocialExport(BuildContext context) async {
     showSnack(context, context.tr('Aucun lien TikTok ou Instagram trouvé dans ce fichier', 'No TikTok or Instagram link found in this file'));
     return;
   }
-  final picked = await _chooseHowMany(context, social);
+  final picked = await chooseHowMany(context, social);
   if (picked == null || !context.mounted) return;
   final n = library.addFinds(picked);
   showSnack(context, context.tr('$n lien(s) ajouté(s) à « À trouver »', '$n link(s) added to “To find”'));
 }
 
-/// Lit un export (ZIP, JSON ou TXT) et retourne toutes les entrées trouvées.
-List<FindEntry> readSocialExport(String path) {
-  if (path.toLowerCase().endsWith('.zip')) {
-    final archive = ZipDecoder().decodeBytes(File(path).readAsBytesSync());
-    final all = <FindEntry>[];
-    for (final f in archive.files) {
-      final name = f.name.toLowerCase();
-      if (!f.isFile || !(name.endsWith('.json') || name.endsWith('.txt'))) continue;
-      // Les exports contiennent aussi des messages, commentaires… : on vise
-      // les fichiers de favoris, mentions J'aime et enregistrements.
-      final relevant = RegExp(r'user_data|like|favorite|favourite|saved|sound|activity').hasMatch(name);
-      if (!relevant) continue;
-      all.addAll(parseDataExport(utf8.decode(f.content, allowMalformed: true)));
-    }
-    final seen = <String>{};
-    return all.where((e) => seen.add(e.url)).toList()
-      ..sort((a, b) => (b.date ?? DateTime(0)).compareTo(a.date ?? DateTime(0)));
-  }
-  return parseDataExport(File(path).readAsStringSync());
-}
-
 /// Choix des catégories et du nombre (50, 100, 200, 500 ou tous), les plus récents d'abord.
-Future<List<FindEntry>?> _chooseHowMany(BuildContext context, List<FindEntry> all) {
+Future<List<FindEntry>?> chooseHowMany(BuildContext context, List<FindEntry> all) {
   final kinds = <FindKind, int>{};
   for (final e in all) {
     kinds[e.kind] = (kinds[e.kind] ?? 0) + 1;

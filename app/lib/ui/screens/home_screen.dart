@@ -5,10 +5,11 @@ import '../../core/library.dart';
 import '../../core/models.dart';
 import '../../player/player_controller.dart';
 import '../i18n.dart';
-import '../import_actions.dart';
 import '../navigation.dart';
 import '../widgets/common.dart';
+import '../widgets/sources_panel.dart';
 import '../widgets/mini_player.dart';
+import 'accounts_screen.dart';
 import 'detail_screens.dart';
 import 'smart_import_screen.dart';
 
@@ -31,15 +32,29 @@ class HomeScreen extends StatelessWidget {
     final current = context.select<PlayerController, Track?>((p) => p.current);
     final t = Theme.of(context);
     if (library.isEmpty) {
+      // Bibliothèque vide : toutes les sources sont visibles d'emblée.
       return Scaffold(
         body: SafeArea(
-          child: EmptyState(
-            icon: Icons.waving_hand_rounded,
-            title: context.tr('Bienvenue dans FLŌ', 'Welcome to FLŌ'),
-            message: context.tr('Toute ta musique. Sans frontières. Sans interruption.\nCommence par importer tes fichiers : ils restent sur cet appareil.',
-                'All your music. No borders. No interruptions.\nStart by importing your files: they stay on this device.'),
-            action: context.tr('Importer de la musique', 'Import music'),
-            onAction: () => importFiles(context),
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 140),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(child: Text(context.tr('Bienvenue dans FLŌ', 'Welcome to FLŌ'), style: t.textTheme.headlineMedium)),
+                    const AccountButton(),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text(
+                    context.tr('Ajoute ta musique : elle reste sur cet appareil et s\'écoute hors ligne.', 'Add your music: it stays on this device and plays offline.'),
+                    style: t.textTheme.bodyLarge?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 20),
+                  const SourcesPanel(),
+                ]),
+              ),
+            ),
           ),
         ),
       );
@@ -53,7 +68,8 @@ class HomeScreen extends StatelessWidget {
           backgroundColor: Colors.transparent,
           title: Text(_greeting(context), style: t.textTheme.headlineMedium?.copyWith(fontSize: 40)),
           actions: [
-            if (!isDesktopLayout(context)) Padding(padding: const EdgeInsets.only(right: 20), child: FloLogo(size: 18, color: t.colorScheme.onSurface)),
+            if (!isDesktopLayout(context)) Padding(padding: const EdgeInsets.only(right: 4), child: FloLogo(size: 18, color: t.colorScheme.onSurface)),
+            const Padding(padding: EdgeInsets.only(right: 8), child: AccountButton()),
           ],
         ),
         if (current != null)
@@ -99,6 +115,8 @@ class HomeScreen extends StatelessWidget {
             ]),
           ),
         ),
+        SliverToBoxAdapter(child: SectionHeader(context.tr('Ajouter de la musique', 'Add music'))),
+        const SliverToBoxAdapter(child: SourcesPanel(compact: true)),
         if (played.isNotEmpty) ..._carousel(context, context.tr('Écoutés récemment', 'Recently played'), played),
         ..._carousel(context, context.tr('Ajouts récents', 'Recently added'), recent,
             onMore: () => openSmartPlaylist(context, SmartPlaylistKind.recentlyAdded)),

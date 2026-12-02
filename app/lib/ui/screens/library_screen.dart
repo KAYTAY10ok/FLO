@@ -13,9 +13,10 @@ import '../widgets/common.dart';
 import '../widgets/track_tile.dart';
 import 'detail_screens.dart';
 import 'duplicates_screen.dart';
+import 'accounts_screen.dart';
+import 'add_screen.dart';
 import 'smart_editor.dart';
 import 'smart_import_screen.dart';
-import 'iphone_music_screen.dart';
 import 'track_picker.dart';
 import '../playlist_files.dart';
 
@@ -56,26 +57,12 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
             onPressed: () => pushPage(context, const DuplicatesScreen()),
           ),
           IconButton(tooltip: context.tr('Réanalyser', 'Rescan'), icon: const Icon(Icons.refresh_rounded), onPressed: () => rescanLibrary(context)),
-          PopupMenuButton<String>(
-            tooltip: context.tr('Importer', 'Import'),
+          IconButton(
+            tooltip: context.tr('Ajouter de la musique', 'Add music'),
             icon: const Icon(Icons.add_rounded),
-            onSelected: (v) => switch (v) {
-              'files' => importFiles(context),
-              'iphone' => pushPage(context, const IphoneMusicScreen()),
-              'music' => importWindowsMusicFolder(context),
-              'smart' => pushPage(context, const SmartImportScreen()),
-              _ => importFolder(context),
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(value: 'files', child: Text(context.tr('Importer des fichiers…', 'Import files…'))),
-              if (Platform.isIOS)
-                PopupMenuItem(value: 'iphone', child: Text(context.tr('Musique de l\'iPhone (sans retélécharger)', 'iPhone Music (no re-download)'))),
-              if (Platform.isWindows)
-                PopupMenuItem(value: 'music', child: Text(context.tr('Utiliser mon dossier Musique', 'Use my Music folder'))),
-              if (!Platform.isIOS) PopupMenuItem(value: 'folder', child: Text(context.tr('Ajouter un dossier suivi…', 'Add watched folder…'))),
-              const PopupMenuItem(value: 'smart', child: Text('Smart Import (TikTok, Instagram…)')),
-            ],
+            onPressed: () => pushPage(context, const AddScreen()),
           ),
+          const AccountButton(),
         ],
         bottom: TabBar(
           controller: _tabs,
@@ -99,8 +86,8 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
                       'Import files, or drop them into the FLŌ folder in the Files app.')
                   : context.tr('Importe des fichiers, ajoute un dossier ou glisse-dépose ta musique ici.',
                       'Import files, add a folder or drag and drop your music here.'),
-              action: context.tr('Importer de la musique', 'Import music'),
-              onAction: () => importFiles(context),
+              action: context.tr('Ajouter de la musique', 'Add music'),
+              onAction: () => pushPage(context, const AddScreen()),
             )
           : TabBarView(controller: _tabs, children: [
               _tracksTab(library),

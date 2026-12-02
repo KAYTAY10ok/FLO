@@ -1,4 +1,5 @@
 import AVFoundation
+import AuthenticationServices
 import Flutter
 import MediaPlayer
 import UIKit
@@ -23,8 +24,9 @@ import UIKit
 /// Canal « flo/system » : espace disque, bibliothèque Musique de l'iPhone
 /// (titres non protégés exportés pour FLŌ) et pilotage de l'app Musique
 /// pour les titres Apple Music protégés (lus hors ligne par Musique).
-final class FloSystemPlugin: NSObject, FlutterPlugin {
+final class FloSystemPlugin: NSObject, FlutterPlugin, ASWebAuthenticationPresentationContextProviding {
   private let player = MPMusicPlayerController.systemMusicPlayer
+  private var authSession: ASWebAuthenticationSession?
 
   static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "flo/system", binaryMessenger: registrar.messenger())
@@ -50,8 +52,37 @@ final class FloSystemPlugin: NSObject, FlutterPlugin {
       result(nil)
     case "systemState":
       result(systemState())
+    case "webAuth":
+      webAuth(url: args["url"] as? String ?? "", scheme: args["scheme"] as? String ?? "", result: result)
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  // MARK: Connexion (Google) dans la fenêtre sécurisée d'Apple
+
+  func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    return scenes.flatMap { $0.windows }.first { $0.isKeyWindow } ?? ASPresentationAnchor()
+  }
+
+  private func webAuth(url: String, scheme: String, result: @escaping FlutterResult) {
+    guard let authUrl = URL(string: url) else {
+      result(nil)
+      return
+    }
+    let session = ASWebAuthenticationSession(url: authUrl, callbackURLScheme: scheme) { callback, _ in
+      DispatchQueue.main.async {
+        result(callback?.absoluteString)
+        self.authSession = nil
+      }
+    }
+    session.presentationContextProvider = self
+    session.prefersEphemeralWebBrowserSession = false
+    authSession = session
+    if !session.start() {
+      authSession = nil
+      result(nil)
     }
   }
 

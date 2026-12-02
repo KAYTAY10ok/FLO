@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../analysis/analysis_service.dart';
+import '../../core/accounts_service.dart';
 import '../../core/library.dart';
 import '../../core/settings.dart';
 import '../../core/storage.dart';
@@ -18,6 +19,8 @@ import '../import_actions.dart';
 import '../navigation.dart';
 import '../widgets/common.dart';
 import '../widgets/player_widgets.dart';
+import '../../platform/google_sign_in.dart';
+import 'accounts_screen.dart';
 import 'duplicates_screen.dart';
 import 'onboarding.dart';
 import 'stats_screen.dart';
@@ -393,6 +396,7 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ],
               ),
+              const _AccountsSection(),
               _Section(
                 title: context.tr('Confidentialité', 'Privacy'),
                 section: 'privacy',
@@ -841,5 +845,71 @@ class _AnalysisTile extends StatelessWidget {
         child: TextButton(onPressed: a.reset, child: Text(context.tr('Refaire l\'analyse', 'Re-analyze'))),
       ),
     ]);
+  }
+}
+
+/// Comptes et téléchargements (yt-dlp sur PC).
+class _AccountsSection extends StatelessWidget {
+  const _AccountsSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Settings>();
+    final service = context.watch<AccountsService>();
+    return _Section(
+      title: context.tr('Comptes et téléchargements', 'Accounts & downloads'),
+      children: [
+        ListTile(
+          leading: const Icon(Icons.account_circle_outlined),
+          title: Text(context.tr('Comptes connectés', 'Connected accounts')),
+          subtitle: Text(context.tr('${service.accounts.length} compte(s)', '${service.accounts.length} account(s)')),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => pushPage(context, const AccountsScreen()),
+        ),
+        ListTile(
+          leading: const Icon(Icons.key_rounded),
+          title: Text(context.tr('Connexion YouTube (identifiant Google)', 'YouTube sign-in (Google client ID)')),
+          subtitle: Text(GoogleSignIn.configured(s) ? context.tr('Configurée', 'Configured') : context.tr('À configurer une fois', 'Set up once')),
+          onTap: () => showYouTubeSetup(context),
+        ),
+        if (service.canDownload) ...[
+          SwitchListTile(
+            title: Text(context.tr('Télécharger automatiquement mes favoris', 'Automatically download my favorites')),
+            subtitle: Text(context.tr('Dès qu\'un compte est connecté ou actualisé, dans la limite d\'espace', 'As soon as an account is connected or refreshed, within the storage limit')),
+            value: s.autoDownload,
+            onChanged: (v) => s.autoDownload = v,
+          ),
+          ListTile(
+            title: Text(context.tr('Session du navigateur (vidéos privées)', 'Browser session (private videos)')),
+            subtitle: Text(context.tr('yt-dlp reprend ta connexion TikTok / YouTube de ce navigateur', 'yt-dlp reuses your TikTok / YouTube login from this browser')),
+            trailing: DropdownButton<String>(
+              value: const ['', 'edge', 'chrome', 'firefox', 'brave'].contains(s.cookiesBrowser) ? s.cookiesBrowser : '',
+              underline: const SizedBox(),
+              items: [
+                DropdownMenuItem(value: '', child: Text(context.tr('Aucune', 'None'))),
+                const DropdownMenuItem(value: 'edge', child: Text('Edge')),
+                const DropdownMenuItem(value: 'chrome', child: Text('Chrome')),
+                const DropdownMenuItem(value: 'firefox', child: Text('Firefox')),
+                const DropdownMenuItem(value: 'brave', child: Text('Brave')),
+              ],
+              onChanged: (v) => s.cookiesBrowser = v ?? '',
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.cloud_sync_outlined),
+            title: Text(context.tr('Copier aussi vers (iPhone)', 'Also copy to (iPhone)')),
+            subtitle: Text(s.syncFolder.isEmpty
+                ? context.tr('Choisis ton dossier iCloud Drive ou OneDrive : FLŌ iPhone importera la musique depuis l\'app Fichiers', 'Pick your iCloud Drive or OneDrive folder: FLŌ iPhone imports the music from the Files app')
+                : s.syncFolder),
+            trailing: s.syncFolder.isEmpty ? null : IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => s.syncFolder = ''),
+            onTap: () async {
+              // ignore: deprecated_member_use
+              final dir = await FilePicker.getDirectoryPath(dialogTitle: context.tr('Dossier de synchronisation', 'Sync folder'));
+              if (dir != null) s.syncFolder = dir;
+            },
+          ),
+        ],
+      ],
+    );
   }
 }
