@@ -3,9 +3,26 @@ name: Release
 # Publier une release vX.Y.Z sur GitHub (avec une nouvelle étiquette) construit
 # Windows et iOS, puis attache les fichiers à la release.
 # Sur les branches claude/**, seules les compilations tournent (vérification).
+# « Run workflow » (manuel) reconstruit une release existante, par exemple
+# quand GitHub n'a pas trouvé de Mac libre, sur un Mac Intel si besoin.
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Étiquette de la release à compléter (ex. v1.1.0)
+        required: true
+      platform:
+        description: Ce qu'il faut reconstruire
+        type: choice
+        options: [ios, windows, all]
+        default: ios
+      mac_runner:
+        description: Machine macOS (Intel si les Mac ARM sont saturés)
+        type: choice
+        options: [macos-15-intel, macos-latest]
+        default: macos-15-intel
   push:
     branches: ['claude/**']
     # Seulement si le code de l'app change.
@@ -13,17 +30,20 @@ on:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
   contents: write
 
 env:
   FLUTTER_VERSION: 3.50.1
+  # Étiquette vX.Y.Z (release ou reconstruction manuelle) ; v1.0.0 pour les branches.
+  TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || 'v1.0.0' }}
 
 jobs:
   windows:
     name: Windows (installateur, zip, MSIX)
+    if: ${{ inputs.platform != 'ios' }}
     runs-on: windows-latest
     defaults:
       run:
@@ -31,6 +51,8 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || '' }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -39,8 +61,7 @@ jobs:
       - name: Version
         id: v
         run: |
-          $tag = "${{ github.ref_name }}".TrimStart('v')
-          if ("${{ github.ref_type }}" -ne "tag") { $tag = "1.0.0" }
+          $tag = "$env:TAG".TrimStart('v')
           "version=$tag" >> $env:GITHUB_OUTPUT
       - run: flutter pub get
       - name: Compilation
@@ -76,12 +97,15 @@ jobs:
 
   ios:
     name: iOS (IPA non signée)
-    runs-on: macos-latest
+    if: ${{ inputs.platform != 'windows' }}
+    runs-on: ${{ inputs.mac_runner || 'macos-latest' }}
     defaults:
       run:
         working-directory: app
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || '' }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -90,13 +114,13 @@ jobs:
       - run: flutter pub get
       - name: Compilation (sans signature)
         run: |
-          V=${GITHUB_REF_NAME#v}; [ "$GITHUB_REF_TYPE" = tag ] || V=1.0.0
+          V=${TAG#v}
           flutter build ios --release --no-codesign --build-name=$V
       - name: Paquet IPA
         run: |
           mkdir -p ../dist/Payload
           cp -R build/ios/iphoneos/Runner.app ../dist/Payload/
-          V=${GITHUB_REF_NAME#v}; [ "$GITHUB_REF_TYPE" = tag ] || V=1.0.0
+          V=${TAG#v}
           cd ../dist && zip -qry "FLO-$V-ios-unsigned.ipa" Payload && rm -rf Payload
       - uses: actions/upload-artifact@v4
         with:
@@ -107,7 +131,7 @@ jobs:
     name: Release GitHub
     needs: [windows, ios]
     # Seulement pour une release ; attache ce qui a été construit.
-    if: ${{ !cancelled() && github.event_name == 'release' }}
+    if: ${{ !cancelled() && github.event_name != 'push' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -120,4 +144,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la dist
-          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          gh release upload "$TAG" dist/* --clobber
