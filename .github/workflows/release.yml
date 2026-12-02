@@ -11,8 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Étiquette de la release à compléter (ex. v1.1.0)
-        required: true
+        description: Étiquette de la release à compléter (ex. v1.1.0) ; vide = simple compilation de la branche
+        required: false
+        default: ''
       platform:
         description: Ce qu'il faut reconstruire
         type: choice
@@ -132,7 +133,7 @@ jobs:
     name: Release GitHub
     needs: [windows, ios]
     # Seulement pour une release ; attache ce qui a été construit.
-    if: ${{ !cancelled() && github.event_name != 'push' }}
+    if: ${{ !cancelled() && (github.event_name == 'release' || inputs.tag != '') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
