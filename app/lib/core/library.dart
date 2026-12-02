@@ -1,0 +1,741 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+
+import 'database.dart';
+import 'duplicates.dart';
+import 'importer.dart';
+import 'models.dart';
+import 'paths.dart';
+import 'settings.dart';
+import 'smart_import.dart';
+import 'smart_rules.dart';
+import 'storage.dart';
+
+/// Progression d'une tâche d'import (ImportJob du cahier).
+class ImportProgress {
+  ImportProgress({required this.total});
+  final int total;
+  int done = 0;
+  int added = 0;
+  int skipped = 0;
+  final List<String> failures = [];
+  bool cancelled = false;
+  bool finished = false;
+  double get fraction => total == 0 ? 1 : done / total;
+}
+
+/// Bibliothèque unifiée : état en mémoire + persistance SQLite.
+class Library extends ChangeNotifier {
+  Library(this.db, this.paths, this.settings) {
+    reload();
+  }
+
+  final FloDatabase db;
+  final FloPaths paths;
+  final Settings settings;
+
+  Map<int, Track> _byId = {};
+  List<Track> _visible = [];
+  List<Album>? _albums;
+  List<Artist>? _artists;
+  List<Playlist> _playlists = [];
+  ImportProgress? importProgress;
+
+  /// Titres affichés (les variantes regroupées sont masquées).
+  List<Track> get tracks => _visible;
+  List<Track> get allTracks => _byId.values.toList();
+  List<Playlist> get playlists => _playlists;
+  List<Playlist> get trash => db.playlists(trash: true);
+  bool get isEmpty => _byId.isEmpty;
+
+  Track? byId(int id) => _byId[id];
+  List<Track> resolve(Iterable<int> ids) => [for (final id in ids) ?_byId[id]];
+
+  /// Variantes regroupées sous une version de référence.
+  List<Track> variantsOf(int id) => _byId.values.where((t) => t.variantOf == id).toList();
+
+  void reload() {
+    db.purgeTrash();
+    final all = db.allTracks();
+    _byId = {for (final t in all) t.id: t};
+    _visible = all.where((t) => t.variantOf == null).toList();
+    _albums = null;
+    _artists = null;
+    _playlists = db.playlists();
+    notifyListeners();
+  }
+
+  void _refreshPlaylists() {
+    _playlists = db.playlists();
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------- Vues dérivées
+
+  List<Album> get albums => _albums ??= () {
+        final map = <String, List<Track>>{};
+        for (final t in _visible) {
+          if (t.album.isEmpty) continue;
+          map.putIfAbsent(t.albumKey, () => []).add(t);
+        }
+        final list = map.entries.map((e) {
+          final ts = e.value
+            ..sort((a, b) {
+              final d = (a.discNumber ?? 1).compareTo(b.discNumber ?? 1);
+              if (d != 0) return d;
+              final n = (a.trackNumber ?? 999).compareTo(b.trackNumber ?? 999);
+              return n != 0 ? n : a.title.compareTo(b.title);
+            });
+          final f = ts.first;
+          return Album(key: e.key, title: f.album, artist: f.albumArtist.isNotEmpty ? f.albumArtist : f.artist, tracks: ts);
+        }).toList()
+          ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+        return list;
+      }();
+
+  List<Artist> get artists => _artists ??= () {
+        final map = <String, List<Track>>{};
+        final names = <String, String>{};
+        for (final t in _visible) {
+          final name = t.displayArtist;
+          if (name.isEmpty) continue;
+          final k = name.toLowerCase();
+          names.putIfAbsent(k, () => name);
+          map.putIfAbsent(k, () => []).add(t);
+        }
+        return map.entries.map((e) => Artist(name: names[e.key]!, tracks: e.value)).toList()
+          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      }();
+
+  Album? albumOf(Track t) => albums.where((a) => a.key == t.albumKey).firstOrNull;
+  Artist? artistNamed(String name) => artists.where((a) => a.name.toLowerCase() == name.toLowerCase()).firstOrNull;
+
+  List<Track> get favorites => _visible.where((t) => t.favorite).toList();
+
+  List<Track> get recentlyAdded => (_visible.toList()..sort((a, b) => b.addedAt.compareTo(a.addedAt))).take(20).toList();
+
+  List<Track> get recentlyPlayed => (_visible.where((t) => t.lastPlayedAt != null).toList()
+        ..sort((a, b) => b.lastPlayedAt!.compareTo(a.lastPlayedAt!)))
+      .take(20)
+      .toList();
+
+  List<Track> smartPlaylist(SmartPlaylistKind kind) {
+    final list = _visible.toList();
+    switch (kind) {
+      case SmartPlaylistKind.recentlyAdded:
+        list.sort((a, b) => b.addedAt.compareTo(a.addedAt));
+        return list.take(50).toList();
+      case SmartPlaylistKind.mostPlayed:
+        return (list.where((t) => t.playCount > 0).toList()..sort((a, b) => b.playCount.compareTo(a.playCount))).take(50).toList();
+      case SmartPlaylistKind.neverPlayed:
+        return list.where((t) => t.playCount == 0).toList();
+      case SmartPlaylistKind.forgotten:
+        final limit = DateTime.now().subtract(const Duration(days: 60));
+        return list.where((t) => t.playCount >= 3 && (t.lastPlayedAt?.isBefore(limit) ?? false)).toList();
+      case SmartPlaylistKind.favorites:
+        return favorites;
+      case SmartPlaylistKind.longTracks:
+        return list.where((t) => t.durationMs >= 6 * 60 * 1000).toList();
+    }
+  }
+
+  // ------------------------------------------------------- Smart Import
+
+  List<Find> get finds => db.finds();
+
+  /// Ajoute les [limit] entrées les plus récentes (null = toutes).
+  int addFinds(List<FindEntry> entries, {int? limit}) {
+    final picked = limit == null ? entries : entries.take(limit).toList();
+    final n = db.addFinds(picked);
+    notifyListeners();
+    return n;
+  }
+
+  void linkFind(Find f, Track? track) {
+    db.linkFind(f.id, track?.id);
+    notifyListeners();
+  }
+
+  void renameFind(Find f, String? title) {
+    db.renameFind(f.id, title == null || title.trim().isEmpty ? null : title.trim());
+    notifyListeners();
+  }
+
+  void deleteFind(Find f) {
+    db.deleteFind(f.id);
+    notifyListeners();
+  }
+
+  // ------------------------------------------- Listes intelligentes perso
+
+  List<SmartPlaylist> get customSmartPlaylists => db.smartPlaylists();
+
+  SmartPlaylist? customSmartPlaylist(int id) => customSmartPlaylists.where((p) => p.id == id).firstOrNull;
+
+  List<Track> evaluateSmart(SmartRules rules) => rules.apply(_visible);
+
+  int createSmartPlaylist(String name, SmartRules rules) {
+    final id = db.createSmartPlaylist(name, rules);
+    notifyListeners();
+    return id;
+  }
+
+  void updateSmartPlaylist(int id, String name, SmartRules rules) {
+    db.updateSmartPlaylist(id, name, rules);
+    notifyListeners();
+  }
+
+  void deleteSmartPlaylist(int id) {
+    db.deleteSmartPlaylist(id);
+    notifyListeners();
+  }
+
+  /// Artistes présents (pour l'éditeur de règles).
+  List<String> get artistNames => artists.map((a) => a.name).toList();
+
+  /// Genres présents, du plus fréquent au moins fréquent.
+  List<String> get genres {
+    final c = <String, int>{};
+    for (final t in _visible) {
+      if (t.genre.isNotEmpty) c[t.genre] = (c[t.genre] ?? 0) + 1;
+    }
+    return (c.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).map((e) => e.key).toList();
+  }
+
+  // ----------------------------------------------------------------- Import
+
+  /// Importe des fichiers et/ou dossiers. [forceCopy] : sources temporaires
+  /// (sélecteur iOS) qu'il faut obligatoirement copier.
+  List<String> _expand(List<String> inputs) {
+    final files = <String>[];
+    for (final i in inputs) {
+      if (FileSystemEntity.isDirectorySync(i)) {
+        files.addAll(listMediaFiles(i));
+      } else if (isSupportedMedia(i)) {
+        files.add(i);
+      }
+    }
+    return files;
+  }
+
+  /// Espace occupé par la musique stockée par FLŌ (copies et dossier Documents).
+  int get libraryUsedBytes => _byId.values
+      .where((t) => t.ownedCopy || t.path.startsWith('doc:'))
+      .fold(0, (sum, t) => sum + t.fileSize);
+
+  int? get storageLimitBytes => settings.storageLimitGb <= 0 ? null : settings.storageLimitGb * 1024 * 1024 * 1024;
+
+  bool _known(String f, bool copy) {
+    if (db.hasPath(paths.encode(f))) return true;
+    if (!copy) return false;
+    final target = File(p.join(paths.musicDir.path, p.basename(f)));
+    return target.existsSync() && target.lengthSync() == File(f).lengthSync() && db.hasPath(paths.encode(target.path));
+  }
+
+  /// Prévisualise un import : nombre de fichiers, espace à copier, budget.
+  Future<ImportPlan> planImport(List<String> inputs, {bool forceCopy = false, ImportMode? mode}) async {
+    final copy = forceCopy || (mode ?? settings.importMode) == ImportMode.copy;
+    final files = <String>[];
+    final toCopy = <String, int>{};
+    var known = 0;
+    for (final f in _expand(inputs)) {
+      if (_known(f, copy)) {
+        known++;
+        continue;
+      }
+      files.add(f);
+      if (copy && !p.isWithin(paths.musicDir.path, f)) {
+        try {
+          toCopy[f] = File(f).lengthSync();
+        } on FileSystemException {
+          toCopy[f] = 0;
+        }
+      }
+    }
+    return ImportPlan(
+      files: files,
+      toCopy: toCopy,
+      alreadyKnown: known,
+      libraryUsed: libraryUsedBytes,
+      limitBytes: storageLimitBytes,
+      deviceFree: await freeDiskSpace(paths.musicDir.path),
+    );
+  }
+
+  Future<ImportProgress> importPaths(List<String> inputs, {bool forceCopy = false, ImportMode? mode}) async {
+    final files = _expand(inputs);
+    final progress = ImportProgress(total: files.length);
+    importProgress = progress;
+    notifyListeners();
+
+    final copy = forceCopy || (mode ?? settings.importMode) == ImportMode.copy;
+    // Garde-fou : jamais au-delà de la limite réglée ni du minimum libre sur l'appareil.
+    int? budget;
+    if (copy) {
+      final limit = storageLimitBytes;
+      if (limit != null) budget = limit - libraryUsedBytes;
+      final free = await freeDiskSpace(paths.musicDir.path);
+      if (free != null) {
+        final d = free - minDeviceFreeBytes;
+        budget = budget == null || d < budget ? d : budget;
+      }
+    }
+    var copied = 0;
+    const batch = 16;
+    for (var start = 0; start < files.length && !progress.cancelled; start += batch) {
+      final chunk = files.sublist(start, (start + batch).clamp(0, files.length));
+      final toScan = <String>[];
+      for (final f in chunk) {
+        try {
+          final needsCopy = copy && !p.isWithin(paths.musicDir.path, f) && !_known(f, copy);
+          if (needsCopy && budget != null) {
+            final size = File(f).lengthSync();
+            if (copied + size > budget) {
+              progress.failures.add('${p.basename(f)} : limite d\'espace atteinte');
+              progress.done++;
+              continue;
+            }
+            copied += size;
+          }
+          final target = copy && !p.isWithin(paths.musicDir.path, f) ? copyIntoLibrary(f, paths.musicDir.path) : f;
+          if (db.hasPath(paths.encode(target))) {
+            progress.skipped++;
+            progress.done++;
+          } else {
+            toScan.add(target);
+          }
+        } catch (e) {
+          progress.failures.add('${p.basename(f)} : $e');
+          progress.done++;
+        }
+      }
+      final scanned = await scanFiles(toScan, paths.artworkDir.path);
+      for (final s in scanned) {
+        db.insertTrack(
+          path: paths.encode(s.path),
+          title: s.title,
+          artist: s.artist,
+          album: s.album,
+          albumArtist: s.albumArtist,
+          genre: s.genre,
+          year: s.year,
+          trackNumber: s.trackNumber,
+          discNumber: s.discNumber,
+          durationMs: s.durationMs,
+          artwork: s.artwork,
+          fileSize: s.fileSize,
+          format: s.format,
+          bitrate: s.bitrate,
+          sampleRate: s.sampleRate,
+          lyrics: s.lyrics,
+          ownedCopy: p.isWithin(paths.musicDir.path, s.path),
+        );
+        progress.added++;
+        progress.done++;
+      }
+      notifyListeners();
+    }
+    progress.finished = true;
+    if (progress.added > 0) {
+      reload();
+      if (settings.autoGroupDuplicates) {
+        for (final g in duplicates().where((g) => g.confidence >= 0.9)) {
+          groupDuplicates(g);
+        }
+      }
+    }
+    notifyListeners();
+    return progress;
+  }
+
+  void dismissImport() {
+    importProgress = null;
+    notifyListeners();
+  }
+
+  /// Rescanne les dossiers suivis (Windows) et le dossier Documents (iOS :
+  /// fichiers déposés via l'app Fichiers ou le Finder).
+  Future<ImportProgress?> rescan() async {
+    final folders = [...db.watchedFolders(), paths.musicDir.path];
+    if (Platform.isIOS) folders.add(paths.documents.path);
+    final known = _byId.values.map((t) => paths.resolve(t.path)).toSet();
+    final fresh = <String>{};
+    for (final f in folders) {
+      for (final file in listMediaFiles(f)) {
+        if (!known.contains(file)) fresh.add(file);
+      }
+    }
+    if (fresh.isEmpty) return null;
+    // Les fichiers déjà dans un dossier suivi ne sont pas recopiés.
+    return importPaths(fresh.toList(), mode: ImportMode.reference);
+  }
+
+  List<String> get watchedFolders => db.watchedFolders();
+
+  Future<void> addWatchedFolder(String path) async {
+    db.addWatchedFolder(path);
+    notifyListeners();
+    await importPaths([path], mode: ImportMode.reference);
+  }
+
+  void removeWatchedFolder(String path) {
+    db.removeWatchedFolder(path);
+    notifyListeners();
+  }
+
+  bool fileExists(Track t) => File(paths.resolve(t.path)).existsSync();
+
+  List<Track> missingFiles() => _byId.values.where((t) => !fileExists(t)).toList();
+
+  /// Retire de la bibliothèque. Les copies gérées par FLŌ sont supprimées
+  /// seulement si [deleteOwnedCopy] ; les fichiers référencés ne le sont jamais.
+  void remove(Iterable<Track> tracks, {bool deleteOwnedCopy = false}) {
+    for (final t in tracks) {
+      db.deleteTrack(t.id);
+      if (deleteOwnedCopy && t.ownedCopy) {
+        final f = File(paths.resolve(t.path));
+        if (f.existsSync()) f.deleteSync();
+      }
+    }
+    reload();
+  }
+
+  /// Supprime vraiment les fichiers de l'appareil (et de la bibliothèque).
+  /// Retourne les fichiers qui n'ont pas pu être supprimés.
+  List<String> deleteFiles(Iterable<Track> tracks) {
+    final failures = <String>[];
+    for (final t in tracks) {
+      final f = File(paths.resolve(t.path));
+      try {
+        if (f.existsSync()) f.deleteSync();
+        final lrc = File(p.setExtension(f.path, '.lrc'));
+        if (lrc.existsSync()) lrc.deleteSync();
+        db.deleteTrack(t.id);
+      } on FileSystemException catch (e) {
+        failures.add('${t.title} : ${e.osError?.message ?? e.message}');
+      }
+    }
+    reload();
+    return failures;
+  }
+
+  /// Corrige la durée quand les tags ne la donnaient pas.
+  void updateDuration(int id, Duration d) {
+    final t = _byId[id];
+    if (t == null || t.durationMs > 0 || d <= Duration.zero) return;
+    db.raw.execute('UPDATE tracks SET duration_ms = ? WHERE id = ?', [d.inMilliseconds, id]);
+    _byId[id] = Track(
+      id: t.id, path: t.path, title: t.title, artist: t.artist, album: t.album, albumArtist: t.albumArtist,
+      genre: t.genre, year: t.year, trackNumber: t.trackNumber, discNumber: t.discNumber, durationMs: d.inMilliseconds,
+      artwork: t.artwork, addedAt: t.addedAt, favorite: t.favorite, playCount: t.playCount, lastPlayedAt: t.lastPlayedAt,
+      fileSize: t.fileSize, format: t.format, bitrate: t.bitrate, sampleRate: t.sampleRate, lyrics: t.lyrics,
+      variantOf: t.variantOf, excludedFromRemix: t.excludedFromRemix, ownedCopy: t.ownedCopy,
+    );
+    _visible = _byId.values.where((t) => t.variantOf == null).toList()
+      ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+  }
+
+  // ------------------------------------------------------------ Modifications
+
+  void toggleFavorite(Track t) {
+    db.setFavorite(t.id, !t.favorite);
+    _replace(t.copyWith(favorite: !t.favorite));
+  }
+
+  void setExcludedFromRemix(Track t, bool v) {
+    db.setExcludedFromRemix(t.id, v);
+    _replace(t.copyWith(excludedFromRemix: v));
+  }
+
+  /// Les métadonnées éditées manuellement priment sur les suggestions.
+  void editInfo(Track t, {required String title, required String artist, required String album, required String genre}) {
+    db.updateTrackInfo(t.id, title: title, artist: artist, album: album, genre: genre);
+    reload();
+  }
+
+  void recordPlay(Track t, Duration listened) {
+    db.recordPlay(t.id, listened, keepHistory: settings.keepHistory);
+    _replace(t.copyWith(playCount: t.playCount + 1, lastPlayedAt: DateTime.now()));
+  }
+
+  void _replace(Track t) {
+    _byId[t.id] = t;
+    final i = _visible.indexWhere((x) => x.id == t.id);
+    if (i >= 0) _visible[i] = t;
+    _albums = null;
+    _artists = null;
+    notifyListeners();
+  }
+
+  // -------------------------------------------------------------- Playlists
+
+  int createPlaylist(String name, [List<int> ids = const []]) {
+    final id = db.createPlaylist(name, trackIds: ids);
+    _refreshPlaylists();
+    return id;
+  }
+
+  Playlist? playlist(int id) => _playlists.where((p) => p.id == id).firstOrNull;
+
+  void renamePlaylist(int id, String name) {
+    db.renamePlaylist(id, name);
+    _refreshPlaylists();
+  }
+
+  void addToPlaylist(int id, List<int> trackIds) {
+    final pl = playlist(id);
+    if (pl == null) return;
+    db.setPlaylistTracks(id, [...pl.trackIds, ...trackIds]);
+    _refreshPlaylists();
+  }
+
+  void setPlaylistTracks(int id, List<int> trackIds) {
+    db.setPlaylistTracks(id, trackIds);
+    _refreshPlaylists();
+  }
+
+  void trashPlaylist(int id) {
+    db.trashPlaylist(id);
+    _refreshPlaylists();
+  }
+
+  void restorePlaylist(int id) {
+    db.restorePlaylist(id);
+    _refreshPlaylists();
+  }
+
+  void deletePlaylistForever(int id) {
+    db.deletePlaylistForever(id);
+    _refreshPlaylists();
+  }
+
+  /// Exclut (ou réintègre) tout un album des fondus AutoRemix.
+  void setAlbumExcludedFromRemix(Album album, bool excluded) {
+    for (final t in album.tracks) {
+      db.setExcludedFromRemix(t.id, excluded);
+    }
+    reload();
+  }
+
+  // ------------------------------------------------------- Playlists M3U
+
+  /// Exporte une playlist au format M3U étendu (lisible par VLC, foobar2000…).
+  String exportM3u(int playlistId) {
+    final pl = playlist(playlistId);
+    final b = StringBuffer('#EXTM3U\n#PLAYLIST:${pl?.name ?? 'FLŌ'}\n');
+    for (final t in resolve(pl?.trackIds ?? const [])) {
+      final who = t.displayArtist.isEmpty ? t.title : '${t.displayArtist} - ${t.title}';
+      b.write('#EXTINF:${t.durationMs ~/ 1000},$who\n${paths.resolve(t.path)}\n');
+    }
+    return b.toString();
+  }
+
+  /// Importe une playlist M3U/M3U8 : les fichiers déjà connus sont reliés,
+  /// les autres sont importés s'ils existent. Retourne (id, trouvés, manquants).
+  Future<(int, int, int)> importM3u(String content, {required String baseDir, required String name}) async {
+    final ids = <int>[];
+    var missing = 0;
+    var title = name;
+    final byPath = {for (final t in _byId.values) paths.resolve(t.path): t.id};
+    final toImport = <String>[];
+    final order = <String>[];
+    for (final raw in const LineSplitter().convert(content)) {
+      final line = raw.trim().replaceFirst('\uFEFF', '');
+      if (line.startsWith('#PLAYLIST:')) title = line.substring(10).trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      var path = line.startsWith('file://') ? Uri.parse(line).toFilePath() : line;
+      if (!p.isAbsolute(path)) path = p.normalize(p.join(baseDir, path.replaceAll('\\', p.separator)));
+      order.add(path);
+      if (!byPath.containsKey(path)) {
+        if (File(path).existsSync() && isSupportedMedia(path)) {
+          toImport.add(path);
+        } else {
+          missing++;
+        }
+      }
+    }
+    if (toImport.isNotEmpty) await importPaths(toImport, mode: ImportMode.reference);
+    final fresh = {for (final t in _byId.values) paths.resolve(t.path): t.id};
+    for (final path in order) {
+      final id = fresh[path];
+      if (id != null) ids.add(id);
+    }
+    final id = createPlaylist(title.isEmpty ? name : title, ids);
+    return (id, ids.length, missing);
+  }
+
+  // -------------------------------------------------------------- Doublons
+
+  List<DuplicateGroup> duplicates() => Duplicates.find(_visible);
+
+  /// Regroupement non destructif : les autres versions pointent vers la référence.
+  /// Favoris, historique et playlists sont conservés.
+  void groupDuplicates(DuplicateGroup g, {Track? preferred}) {
+    final ref = preferred ?? g.preferred;
+    for (final t in g.tracks) {
+      if (t.id == ref.id) continue;
+      db.setVariantOf(t.id, ref.id);
+      if (t.favorite && !ref.favorite) db.setFavorite(ref.id, true);
+    }
+    reload();
+  }
+
+  void ungroup(Track variant) {
+    db.setVariantOf(variant.id, null);
+    reload();
+  }
+
+  /// Change la version de référence d'un groupe.
+  void makePreferred(Track variant) {
+    final oldRef = variant.variantOf;
+    if (oldRef == null) return;
+    for (final t in variantsOf(oldRef)) {
+      db.setVariantOf(t.id, t.id == variant.id ? null : variant.id);
+    }
+    db.setVariantOf(oldRef, variant.id);
+    reload();
+  }
+
+  // -------------------------------------------------------------- Recherche
+
+  List<Track> search(String q) {
+    final hits = db.searchTrackIds(q);
+    final out = <Track>[];
+    final seen = <int>{};
+    for (final id in hits) {
+      var t = _byId[id];
+      if (t == null) continue;
+      if (t.variantOf != null) t = _byId[t.variantOf!] ?? t;
+      if (seen.add(t.id)) out.add(t);
+    }
+    return out;
+  }
+
+  List<String> get recentSearches => settings.keepSearchHistory ? db.recentSearches() : const [];
+  void addSearch(String q) {
+    if (settings.keepSearchHistory && q.trim().length > 1) db.addSearch(q.trim());
+  }
+
+  void clearSearches() {
+    db.clearSearches();
+    notifyListeners();
+  }
+
+  ListeningStats stats() => db.stats(_byId);
+
+  void clearHistory() {
+    db.clearHistory();
+    reload();
+  }
+
+  // ------------------------------------------------------- Sauvegarde locale
+
+  /// Export portable : métadonnées, favoris, compteurs, playlists, réglages.
+  /// Les fichiers audio ne sont pas inclus.
+  String exportJson() {
+    final data = {
+      'app': 'FLŌ',
+      'format': 1,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'tracks': [
+        for (final t in _byId.values)
+          {
+            'id': t.id,
+            'path': t.path,
+            'title': t.title,
+            'artist': t.artist,
+            'album': t.album,
+            'genre': t.genre,
+            'durationMs': t.durationMs,
+            'favorite': t.favorite,
+            'playCount': t.playCount,
+            'variantOf': t.variantOf,
+            'excludedFromRemix': t.excludedFromRemix,
+            'addedAt': t.addedAt.millisecondsSinceEpoch,
+          }
+      ],
+      'playlists': [
+        for (final pl in db.playlists()) {'name': pl.name, 'tracks': pl.trackIds}
+      ],
+      'smartPlaylists': [
+        for (final sp in db.smartPlaylists()) {'name': sp.name, 'rules': sp.rules.toJson()}
+      ],
+      'settings': settings.toJson(),
+    };
+    return const JsonEncoder.withIndent('  ').convert(data);
+  }
+
+  /// Restaure une sauvegarde : les titres sont rapprochés par chemin, puis par
+  /// titre + artiste + durée. Retourne le nombre de titres retrouvés.
+  Future<int> importJson(String json) async {
+    final data = jsonDecode(json) as Map<String, dynamic>;
+    if (data['app'] != 'FLŌ') throw const FormatException('Fichier de sauvegarde FLŌ invalide');
+    final idMap = <int, int>{};
+    final byPath = {for (final t in _byId.values) t.path: t};
+    for (final raw in (data['tracks'] as List).cast<Map<String, dynamic>>()) {
+      Track? match = byPath[raw['path']];
+      match ??= _byId.values.where((t) =>
+          t.title.toLowerCase() == (raw['title'] as String).toLowerCase() &&
+          t.artist.toLowerCase() == (raw['artist'] as String).toLowerCase() &&
+          ((t.durationMs - (raw['durationMs'] as int)).abs() < 3000)).firstOrNull;
+      if (match == null) continue;
+      idMap[raw['id'] as int] = match.id;
+      if (raw['favorite'] == true) db.setFavorite(match.id, true);
+      if (raw['excludedFromRemix'] == true) db.setExcludedFromRemix(match.id, true);
+      final pc = raw['playCount'] as int? ?? 0;
+      if (pc > match.playCount) db.raw.execute('UPDATE tracks SET play_count = ? WHERE id = ?', [pc, match.id]);
+    }
+    for (final raw in (data['tracks'] as List).cast<Map<String, dynamic>>()) {
+      final v = raw['variantOf'] as int?;
+      final me = idMap[raw['id'] as int];
+      if (v != null && me != null && idMap[v] != null) db.setVariantOf(me, idMap[v]);
+    }
+    final existing = db.playlists().map((p) => p.name).toSet();
+    for (final pl in (data['playlists'] as List).cast<Map<String, dynamic>>()) {
+      final ids = [for (final id in (pl['tracks'] as List).cast<int>()) ?idMap[id]];
+      var name = pl['name'] as String;
+      if (existing.contains(name)) name = '$name (restaurée)';
+      db.createPlaylist(name, trackIds: ids);
+    }
+    final existingSmart = db.smartPlaylists().map((p) => p.name).toSet();
+    for (final sp in ((data['smartPlaylists'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
+      final name = sp['name'] as String;
+      if (existingSmart.contains(name)) continue;
+      db.createSmartPlaylist(name, SmartRules.fromJson(sp['rules'] as Map<String, dynamic>));
+    }
+    if (data['settings'] is Map<String, dynamic>) await settings.restoreJson(data['settings'] as Map<String, dynamic>);
+    reload();
+    return idMap.length;
+  }
+
+  /// Espace utilisé par les copies FLŌ et le cache de pochettes.
+  (int, int) storageUsage() {
+    int size(Directory d) {
+      if (!d.existsSync()) return 0;
+      var s = 0;
+      for (final e in d.listSync(recursive: true)) {
+        if (e is File) s += e.lengthSync();
+      }
+      return s;
+    }
+
+    return (size(paths.musicDir), size(paths.artworkDir));
+  }
+
+  /// Supprime les pochettes qui ne sont plus utilisées.
+  int cleanArtworkCache() {
+    final used = _byId.values.map((t) => t.artwork).whereType<String>().toSet();
+    var removed = 0;
+    for (final e in paths.artworkDir.listSync()) {
+      if (e is File && !used.contains(p.basename(e.path))) {
+        e.deleteSync();
+        removed++;
+      }
+    }
+    notifyListeners();
+    return removed;
+  }
+}

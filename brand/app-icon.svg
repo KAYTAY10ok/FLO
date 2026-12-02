@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <radialGradient id="bg" cx="30%" cy="20%" r="95%">
+      <stop offset="0" stop-color="#232A52"/>
+      <stop offset="0.55" stop-color="#0F1328"/>
+      <stop offset="1" stop-color="#0B0E1A"/>
+    </radialGradient>
+    <linearGradient id="flow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#5B7CFA"/>
+      <stop offset="0.55" stop-color="#FF6F61"/>
+      <stop offset="1" stop-color="#FFB547"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="18" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <!-- Macron du Ō -->
+  <rect x="372" y="250" width="280" height="56" rx="28" fill="url(#flow)" filter="url(#glow)"/>
+  <!-- O formé par une onde qui s'enroule : la musique qui coule -->
+  <circle cx="512" cy="590" r="206" fill="none" stroke="url(#flow)" stroke-width="64" stroke-linecap="round"
+          stroke-dasharray="1100 194" transform="rotate(27 512 590)" filter="url(#glow)"/>
+  <path d="M 340 590 C 400 500, 450 680, 520 590 S 640 500, 800 590" fill="none" stroke="#E8ECFF" stroke-opacity="0.92"
+        stroke-width="36" stroke-linecap="round"/>
+</svg>

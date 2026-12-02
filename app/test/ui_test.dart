@@ -1,0 +1,277 @@
+import 'dart:io';
+
+import 'package:flo/core/database.dart';
+import 'package:flo/core/library.dart';
+import 'package:flo/core/paths.dart';
+import 'package:flo/core/settings.dart';
+import 'package:flo/platform/window_service.dart';
+import 'package:flo/player/player_controller.dart';
+import 'package:flo/ui/app.dart';
+import 'package:flo/ui/screens/library_screen.dart';
+import 'package:flo/ui/screens/smart_editor.dart';
+import 'package:flo/ui/screens/track_picker.dart';
+import 'package:flutter/services.dart';
+import 'package:flo/ui/theme.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'player_controller_test.dart' show FakeDeck;
+
+void main() {
+  late Directory root;
+  late Library library;
+  late PlayerController player;
+  late Settings settings;
+
+  Future<Widget> app({bool onboardingDone = true, int tracks = 6}) async {
+    SharedPreferences.setMockInitialValues({'onboardingDone': onboardingDone, 'language': 'fr'});
+    settings = await Settings.load();
+    root = Directory.systemTemp.createTempSync('flo_ui');
+    final db = FloDatabase.inMemory();
+    for (var i = 1; i <= tracks; i++) {
+      final f = File('${root.path}/t$i.mp3')..writeAsStringSync('x');
+      db.insertTrack(
+        path: f.path,
+        title: 'Chanson $i',
+        artist: 'Artiste ${i % 2}',
+        album: 'Album ${i % 3}',
+        genre: i.isEven ? 'Pop' : 'Rock',
+        trackNumber: i,
+        durationMs: 180000 + i * 1000,
+      );
+    }
+    if (tracks >= 3) db.createPlaylist('Ma playlist', trackIds: [1, 2, 3]);
+    library = Library(db, FloPaths.forTest(root), settings);
+    player = PlayerController(library: library, settings: settings, deckFactory: FakeDeck.new);
+    final adaptive = AdaptiveTheme(player, settings);
+    return MultiProvider(providers: [
+      ChangeNotifierProvider.value(value: settings),
+      ChangeNotifierProvider.value(value: library),
+      ChangeNotifierProvider.value(value: player),
+      ChangeNotifierProvider.value(value: adaptive),
+      ChangeNotifierProvider.value(value: WindowService.instance),
+    ], child: const FloApp());
+  }
+
+  tearDown(() {
+    player.dispose();
+    root.deleteSync(recursive: true);
+  });
+
+  Future<void> setSize(WidgetTester tester, Size size) async {
+    tester.view.physicalSize = size * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+  }
+
+  testWidgets('iPhone : onglets, bibliothèque, lecture, lecteur plein écran', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app());
+    await tester.pumpAndSettle();
+    expect(find.text('Ajouts récents'), findsOneWidget);
+    expect(find.byIcon(Icons.home_rounded), findsOneWidget); // barre d'onglets en verre
+
+    await tester.tap(find.byIcon(Icons.library_music_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Chanson 1'), findsOneWidget);
+
+    await tester.tap(find.text('Chanson 1'));
+    await tester.pumpAndSettle();
+    expect(player.current?.title, 'Chanson 1');
+    expect(find.byIcon(Icons.pause_rounded), findsWidgets); // mini-lecteur
+
+    // Onglets Albums / Artistes / Playlists / Favoris
+    for (final tab in ['Albums', 'Artistes', 'Playlists', 'Favoris']) {
+      await tester.tap(find.widgetWithText(Tab, tab));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Listes intelligentes'), findsNothing); // onglet Favoris affiché
+    await tester.tap(find.widgetWithText(Tab, 'Playlists'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ma playlist'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lire'), findsOneWidget);
+
+    // Lecteur plein écran
+    await tester.tap(find.text('Chanson 1').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(GestureDetector).first, warnIfMissed: false);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('iPhone : lecteur plein écran, file et paroles', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app());
+    await player.playTracks(library.tracks);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chanson 1').first);
+    await tester.pumpAndSettle();
+    expect(find.text('EN LECTURE'), findsOneWidget);
+    await tester.tap(find.byTooltip('File d\'attente'));
+    await tester.pumpAndSettle();
+    expect(find.text('À suivre'), findsOneWidget);
+    expect(find.text('Chanson 2'), findsWidgets);
+    await tester.tap(find.byIcon(Icons.lyrics_outlined).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Pas de paroles'), findsOneWidget);
+  });
+
+  testWidgets('iPhone : recherche et réglages', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.search_rounded).last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'chanson 4');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.text('Chanson 4'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Apparence et accessibilité'), findsOneWidget);
+    await tester.tap(find.text('OLED'));
+    await tester.pumpAndSettle();
+    expect(settings.themeMode.name, 'oled');
+    final list = find.byType(Scrollable).last;
+    await tester.scrollUntilVisible(find.text('Statistiques d\'écoute'), 300, scrollable: list);
+    await tester.drag(list, const Offset(0, -250)); // sortir de sous la barre d'onglets
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Statistiques d\'écoute'));
+    await tester.pumpAndSettle();
+    expect(find.text('7 derniers jours (minutes)'), findsOneWidget);
+  });
+
+  testWidgets('Windows : barre latérale et barre de lecture', (tester) async {
+    await setSize(tester, const Size(1280, 800));
+    await tester.pumpWidget(await app());
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.text('Choisis un titre pour commencer'), findsOneWidget);
+    await player.playTracks(library.tracks);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Mini-lecteur (Ctrl+Maj+M)'), findsOneWidget);
+    await tester.tap(find.text('Bibliothèque'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Tab, 'Albums'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Album 1').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Aléatoire'), findsOneWidget);
+    await tester.tap(find.byTooltip('File d\'attente'));
+    await tester.pumpAndSettle();
+    expect(find.text('À suivre'), findsOneWidget);
+  });
+
+  testWidgets('iPhone : liste intelligente et égaliseur personnalisé', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.library_music_outlined));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.widgetWithText(Tab, 'Playlists'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Tab, 'Playlists'));
+    await tester.pumpAndSettle();
+    final tab = find.descendant(of: find.byType(PlaylistsTab), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.text('Nouvelle liste intelligente'), 200, scrollable: tab);
+    await tester.drag(tab, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nouvelle liste intelligente'));
+    await tester.pumpAndSettle();
+    final editor = find.descendant(of: find.descendant(of: find.byType(SmartPlaylistEditor), matching: find.byType(ListView)).first, matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.text('Aperçu : 6 titre(s)'), 300, scrollable: editor);
+    expect(find.text('Aperçu : 6 titre(s)'), findsOneWidget);
+    await tester.drag(editor, const Offset(0, 3000)); // retour en haut
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('smart-name')), 'Rock seulement');
+    await tester.pumpAndSettle();
+    expect(find.byType(SmartPlaylistEditor), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(SmartPlaylistEditor), matching: find.text('Tous')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rock').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(SmartPlaylistEditor), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Aperçu : 3 titre(s)'), 300, scrollable: editor);
+    expect(find.text('Aperçu : 3 titre(s)'), findsOneWidget);
+    await tester.tap(find.text('Enregistrer'));
+    await tester.pumpAndSettle();
+    expect(library.customSmartPlaylists.single.name, 'Rock seulement');
+    expect(library.evaluateSmart(library.customSmartPlaylists.single.rules).length, 3);
+
+    settings.eqPreset = EqPreset.custom;
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+    final list = find.byType(Scrollable).last;
+    await tester.scrollUntilVisible(find.text('14 kHz'), 300, scrollable: list);
+    await tester.pumpAndSettle();
+    expect(find.text('60 Hz'), findsOneWidget);
+  });
+
+  testWidgets('iPhone : Smart Import, sélection multiple et menu d\'un titre', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') return {'text': 'Écoute ça https://vm.tiktok.com/ZMabc/ !'};
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.pumpWidget(await app());
+    await tester.pumpAndSettle();
+
+    // Smart Import depuis l'accueil : coller un lien TikTok.
+    await tester.tap(find.text('Smart Import'));
+    await tester.pumpAndSettle();
+    expect(find.text('À trouver (0)'), findsOneWidget);
+    await tester.tap(find.text('Coller un lien'));
+    await tester.pumpAndSettle();
+    expect(library.finds.single.url, 'https://vm.tiktok.com/ZMabc/');
+    expect(find.text('À trouver (1)'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Menu d'un titre : Partager et Supprimer le fichier présents.
+    await tester.tap(find.byIcon(Icons.library_music_outlined));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Chanson 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Partager'), findsOneWidget);
+    expect(find.text('Supprimer le fichier'), findsOneWidget);
+    await tester.tapAt(const Offset(200, 40)); // fermer la feuille
+    await tester.pumpAndSettle();
+
+    // Nouvelle playlist → sélection multiple.
+    await tester.ensureVisible(find.widgetWithText(Tab, 'Playlists'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Tab, 'Playlists'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nouvelle playlist'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Été');
+    await tester.tap(find.text('Créer'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TrackPickerScreen), findsOneWidget);
+    await tester.tap(find.text('Chanson 2'));
+    await tester.tap(find.text('Chanson 3'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ajouter 2 titre(s)'));
+    await tester.pumpAndSettle();
+    final pl = library.playlists.firstWhere((p) => p.name == 'Été');
+    expect(library.resolve(pl.trackIds).map((t) => t.title), ['Chanson 2', 'Chanson 3']);
+  });
+
+  testWidgets('Premier lancement : introduction puis accueil', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app(onboardingDone: false, tracks: 0));
+    await tester.pumpAndSettle();
+    expect(find.text('FLŌ'), findsWidgets);
+    await tester.tap(find.text('Commencer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Suivant'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Terminer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bienvenue dans FLŌ'), findsOneWidget);
+  });
+}
