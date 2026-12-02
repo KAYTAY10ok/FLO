@@ -116,6 +116,44 @@ void main() {
       expect(parsePassportAccount({'data': {'error_code': 1}, 'message': 'error'}), isNull, reason: 'pas connecté');
     });
 
+    test('son d\'une page : vidéo (son de la vidéo) ou page d\'un son, suggestions ignorées', () {
+      final video = {
+        '__DEFAULT_SCOPE__': {
+          'webapp.video-detail': {
+            'itemInfo': {
+              'itemStruct': {
+                'id': '73001',
+                'desc': 'ma vidéo',
+                'video': {'cover': 'https://v/c.jpeg'},
+                'music': {'id': '6801', 'title': 'Été Indien (sped up)', 'authorName': 'sora', 'playUrl': 'https://sf/e.mp3', 'coverLarge': 'https://p/sora.jpeg'},
+              },
+            },
+          },
+          'webapp.related': {
+            'items': [
+              {'music': {'id': '999', 'title': 'Suggestion', 'playUrl': 'https://sf/x.mp3'}},
+            ],
+          },
+        },
+      };
+      final s = soundOfPage(video, url: 'https://www.tiktok.com/@x/video/73001')!;
+      expect(s.id, '6801');
+      expect(s.title, 'Été Indien (sped up)');
+      expect(s.cover, 'https://p/sora.jpeg');
+      final music = {
+        '__DEFAULT_SCOPE__': {
+          'webapp.music-detail': {
+            'musicInfo': {
+              'music': {'id': '7234567890123', 'title': 'Nuit Bleue', 'authorName': 'Lune Rouge', 'playUrl': 'https://sf/n.mp3'},
+            },
+          },
+        },
+      };
+      expect(soundOfPage(music, url: 'https://www.tiktok.com/music/Nuit-Bleue-7234567890123')!.title, 'Nuit Bleue');
+      expect(soundOfPage({'x': 1}, url: 'https://www.tiktok.com/@x/video/1'), isNull);
+      expect(soundIdFromUrl('https://www.tiktokv.com/share/music/7234567890123.html'), '7234567890123');
+    });
+
     test('taille estimée : ≈ 128 kbit/s', () {
       const s = TikTokSound(id: '1', title: 'a', duration: Duration(seconds: 60));
       expect(s.estimatedBytes, 60 * 16000 + 32000);

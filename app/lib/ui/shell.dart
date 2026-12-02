@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/accounts_service.dart';
 import '../core/models.dart';
 import '../core/library.dart';
 import '../core/settings.dart';
@@ -46,6 +47,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     context.read<PlayerController>().addListener(_onPlayer);
+    context.read<AccountsService>().addListener(_onAccounts);
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -72,6 +74,16 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _searchFocus.dispose();
     super.dispose();
+  }
+
+  /// Erreurs des comptes et téléchargements : toujours affichées.
+  String? _shownAccountError;
+  void _onAccounts() {
+    final err = context.read<AccountsService>().lastError;
+    if (err != null && err != _shownAccountError && mounted) {
+      _shownAccountError = err;
+      showSnack(context, err);
+    }
   }
 
   void _onPlayer() {

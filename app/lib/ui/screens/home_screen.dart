@@ -112,7 +112,7 @@ class HomeScreen extends StatelessWidget {
             child: Wrap(spacing: 10, runSpacing: 10, children: [
               _QuickChip(icon: Icons.shuffle_rounded, label: context.tr('Mix aléatoire', 'Shuffle mix'), onTap: () => player.playTracks(library.tracks, shuffle: true)),
               _QuickChip(icon: Icons.favorite_rounded, label: context.tr('Favoris', 'Favorites'), onTap: () => openSmartPlaylist(context, SmartPlaylistKind.favorites)),
-              _QuickChip(icon: Icons.move_to_inbox_rounded, label: 'Smart Import', onTap: () => pushPage(context, const SmartImportScreen())),
+              _QuickChip(icon: Icons.link_rounded, label: context.tr('Liens', 'Links'), onTap: () => pushPage(context, const SmartImportScreen())),
             ]),
           ),
         ),

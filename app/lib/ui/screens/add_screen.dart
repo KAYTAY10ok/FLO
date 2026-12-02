@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -10,6 +11,7 @@ import '../../core/smart_import.dart';
 import '../../core/storage.dart';
 import '../../player/player_controller.dart';
 import '../i18n.dart';
+import '../link_actions.dart';
 import '../navigation.dart';
 import '../widgets/common.dart';
 import '../widgets/sources_panel.dart';
@@ -41,6 +43,19 @@ class AddScreen extends StatelessWidget {
         actions: const [AccountButton()],
       ),
       body: CustomScrollView(slivers: [
+        // Le plus direct : coller un lien TikTok (ou YouTube, Instagram…).
+        if (accountId == null)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                onPressed: () => addLinksFlow(context),
+                icon: const Icon(Icons.content_paste_rounded),
+                label: Text(context.tr('Coller un lien TikTok, YouTube…', 'Paste a TikTok, YouTube… link')),
+              ),
+            ),
+          ),
         if (accounts.isEmpty)
           SliverToBoxAdapter(
             child: Padding(
@@ -179,12 +194,15 @@ class AddScreen extends StatelessWidget {
             ]),
           ),
         ),
-      if (sounds.isEmpty && !syncing)
+      if (service.needsExport.contains(a.id) && !syncing)
+        SliverToBoxAdapter(child: _ExportCard(account: a, hasSounds: sounds.isNotEmpty))
+      else if (sounds.isEmpty && !syncing)
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
             child: Text(
-              service.lastError ?? context.tr('Aucun son favori trouvé. Ajoute des sons en favori sur TikTok puis actualise (↻ dans Comptes).', 'No favorite sound found. Favorite sounds on TikTok, then refresh (↻ in Accounts).'),
+              context.tr('Aucun son favori trouvé pour l\'instant. Ajoute des sons en favori sur TikTok puis actualise (↻ dans Comptes), ou colle un lien de son avec « Lien ».',
+                  'No favorite sound found yet. Favorite sounds on TikTok then refresh (↻ in Accounts), or paste a sound link with “Link”.'),
               style: t.textTheme.bodySmall,
             ),
           ),
@@ -308,6 +326,79 @@ class _FavoriteCard extends StatelessWidget {
       case 'hide':
         library.deleteFind(find);
     }
+  }
+}
+
+/// Le site TikTok n'affiche pas les sons favoris : l'export des données
+/// TikTok les contient (« Favorite Sounds »). Étapes et bouton d'import.
+class _ExportCard extends StatelessWidget {
+  const _ExportCard({required this.account, required this.hasSounds});
+  final Account account;
+  final bool hasSounds;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(context.tr('TikTok ne montre pas tes sons favoris sur son site', 'TikTok doesn\'t show your favorite sounds on its website'), style: t.textTheme.titleSmall),
+            const SizedBox(height: 6),
+            Text(
+              context.tr(
+                  'Ils sont dans l\'export de tes données TikTok :\n'
+                      '1. App TikTok › Profil › ☰ › Paramètres et confidentialité › Compte › Télécharger tes données.\n'
+                      '2. Choisis le format JSON, puis « Demander les données ».\n'
+                      '3. Quand le fichier est prêt (de quelques minutes à quelques jours), télécharge-le.\n'
+                      '4. Importe-le ici : tes sons favoris arrivent avec leur nom, puis leur image et leur audio.',
+                  'They are in your TikTok data export:\n'
+                      '1. TikTok app › Profile › ☰ › Settings and privacy › Account › Download your data.\n'
+                      '2. Pick JSON, then “Request data”.\n'
+                      '3. When the file is ready (minutes to days), download it.\n'
+                      '4. Import it here: your favorite sounds arrive with their name, then image and audio.'),
+              style: t.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              FilledButton.icon(
+                onPressed: () => importFavoriteSounds(context, account),
+                icon: const Icon(Icons.file_open_rounded),
+                label: Text(context.tr('Importer l\'export', 'Import the export')),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => addTikTokSoundByLink(context, account),
+                icon: const Icon(Icons.link_rounded),
+                label: Text(context.tr('Ajouter un son par lien', 'Add a sound by link')),
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Importe l'export TikTok (ZIP ou JSON) : sons favoris du compte.
+Future<void> importFavoriteSounds(BuildContext context, Account a) async {
+  final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['zip', 'json', 'txt']);
+  final path = files.firstOrNull?.path;
+  if (path == null || !context.mounted) return;
+  final service = context.read<AccountsService>();
+  try {
+    final n = await service.importFavoriteSoundsExport(path, into: a);
+    if (!context.mounted) return;
+    service.needsExport.remove(a.id);
+    showSnack(
+      context,
+      n == 0
+          ? context.tr('Aucun son favori dans ce fichier (choisis bien l\'export JSON de TikTok)', 'No favorite sound in this file (pick TikTok\'s JSON export)')
+          : context.tr('$n son(s) favori(s) ajouté(s) : images et audio arrivent en arrière-plan', '$n favorite sound(s) added: images and audio arrive in the background'),
+    );
+  } catch (e) {
+    if (context.mounted) showSnack(context, context.tr('Fichier illisible : $e', 'Unreadable file: $e'));
   }
 }
 

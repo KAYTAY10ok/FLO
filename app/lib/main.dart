@@ -79,5 +79,9 @@ Future<void> main() async {
   // Nouveaux fichiers dans les dossiers suivis / le dossier Documents iOS.
   unawaited(library.rescan().whenComplete(analysis.start));
   // Nouveaux favoris des comptes connectés (et miniatures manquantes).
-  unawaited(accounts.syncAll().whenComplete(accounts.fetchMissingPreviews));
+  // puis anciens liens TikTok « à trouver » convertis en sons jouables.
+  unawaited(accounts.syncAll().whenComplete(() async {
+    await accounts.fetchMissingPreviews();
+    await accounts.resolveTikTokFinds();
+  }));
 }
