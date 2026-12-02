@@ -10,6 +10,7 @@ import '../../core/storage.dart';
 import '../../platform/iphone_music.dart';
 import '../../player/player_controller.dart';
 import '../i18n.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 
 /// Musique déjà présente sur l'iPhone, sans rien retélécharger :
@@ -226,7 +227,7 @@ class _IphoneMusicScreenState extends State<IphoneMusicScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
               child: Glass(
-                radius: 20,
+                radius: FloRadius.lg,
                 child: ListTile(
                   leading: const Icon(Icons.music_note_rounded),
                   title: Text(music.title, maxLines: 1, overflow: TextOverflow.ellipsis),

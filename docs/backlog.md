@@ -46,6 +46,10 @@ Statut : ☑ fait · ◐ partiel · ☐ à faire.
 | TikTok : versions communautaires (bass boosted, slowed, ultra slowed, sped up, 8D, remix) toujours gardées à part ; sons favoris lus par titre, une seule entrée par son ; déjà dans FLŌ ou Apple Music = trouvé, sans retéléchargement | ☑ |
 | Comptes YouTube (connexion Google) : vidéos aimées proposées avec nom et miniature ; téléchargement sur PC | ☑ |
 | TikTok : connexion dans l'app (vraie page TikTok, session gardée) ; sons favoris lus en arrière-plan avec nom et photo de l'auteur ; écoute en ligne (écran éteint, enchaînement) ; hors ligne au curseur (50/100/200/300/tous) selon la place | ☑ (à tester avec un vrai compte) |
+| Style sobre inspiré d'Apple Music (neutre, petits arrondis, verre discret) | ☑ |
+| Affichage vérifié automatiquement à 9 tailles (petit iPhone → grand écran, texte agrandi) | ☑ `test/layout_test.dart` |
+| TikTok : lien audio expiré relu automatiquement ; ajout d'un son par lien | ☑ (à tester avec un vrai compte) |
+| Release automatique à chaque nouvelle version fusionnée sur main | ☑ `.github/workflows/auto-release.yml` |
 | Publication : release GitHub automatique, paquet Microsoft Store (MSIX), fiche et captures | ☑ voir `docs/publication.md` |
 
 ## Tests restant à faire sur appareils réels
@@ -55,4 +59,6 @@ Statut : ☑ fait · ◐ partiel · ☐ à faire.
 
 ## Ensuite (phase 2+)
 
-Empreintes Chromaprint ; extension de partage iOS (Smart Import) ; widgets iOS et Dynamic Island ; connecteurs officiels (MusicKit…) ; macOS et Android.
+Empreintes Chromaprint ; connecteurs officiels (MusicKit…) ; macOS et Android.
+
+Bloqués par la signature gratuite iOS (compte Apple payant nécessaire, App Groups) : extension de partage iOS, widgets et Dynamic Island. Contrôle de Spotify : demande un identifiant développeur Spotify.

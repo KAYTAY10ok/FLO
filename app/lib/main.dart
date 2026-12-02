@@ -60,6 +60,9 @@ Future<void> main() async {
     tiktok: tiktokReady ? TikTokWeb.instance : null,
   );
 
+  // Son TikTok dont le lien audio manque ou a expiré : relu sur sa page.
+  player.refreshSource = accounts.refreshSound;
+
   runApp(MultiProvider(
     providers: [
       ChangeNotifierProvider.value(value: settings),

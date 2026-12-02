@@ -5,9 +5,21 @@ name: Release
 # Sur les branches claude/**, seules les compilations tournent (vérification).
 # « Run workflow » (manuel) reconstruit une release existante, par exemple
 # quand GitHub n'a pas trouvé de Mac libre, sur un Mac Intel si besoin.
+# Appelé aussi par « Release automatique » (auto-release.yml) après une fusion.
 on:
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      platform:
+        type: string
+        default: all
+      mac_runner:
+        type: string
+        default: macos-15-intel
   workflow_dispatch:
     inputs:
       tag:
@@ -31,7 +43,7 @@ on:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  cancel-in-progress: ${{ github.event_name == 'push' && !inputs.tag }}
 
 permissions:
   contents: write

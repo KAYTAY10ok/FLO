@@ -10,6 +10,7 @@ import '../i18n.dart';
 import '../navigation.dart';
 import '../screens/detail_screens.dart';
 import 'common.dart';
+import '../theme.dart';
 
 /// Ligne de titre : appui = lecture dans son contexte, menu = actions.
 class TrackTile extends StatelessWidget {
@@ -53,11 +54,11 @@ class TrackTile extends StatelessWidget {
         onLongPress: () => showTrackMenu(context, track, playlistId: playlistId, playlistIndex: index),
         leading: showArtwork
             ? Stack(children: [
-                Artwork(artwork: track.artwork, size: 48, radius: 8, seed: track.album + track.title),
+                Artwork(artwork: track.artwork, size: 48, radius: FloRadius.xs, seed: track.album + track.title),
                 if (isCurrent)
                   Positioned.fill(
                     child: DecoratedBox(
-                      decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(8)),
+                      decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(FloRadius.xs)),
                       child: const Icon(Icons.graphic_eq_rounded, color: Colors.white),
                     ),
                   ),
@@ -175,7 +176,7 @@ Future<void> showTrackMenu(BuildContext context, Track track, {Offset? position,
       child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
-            leading: Artwork(artwork: fresh.artwork, size: 48, radius: 8, seed: fresh.album + fresh.title),
+            leading: Artwork(artwork: fresh.artwork, size: 48, radius: FloRadius.xs, seed: fresh.album + fresh.title),
             title: Text(fresh.title, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(fresh.displayArtist, maxLines: 1),
           ),

@@ -129,6 +129,42 @@ class AccountsService extends ChangeNotifier {
     if (sounds.isNotEmpty) library.pruneCloud(a.id, ids.toSet());
     library.syncPlaylist(playlistName(a), ids);
     library.db.updateAccount(a.id, syncedAt: DateTime.now());
+    unawaited(_resolveMissing(a));
+  }
+
+  String? _sessionOf(int? accountId) {
+    final a = accounts.where((x) => x.id == accountId && x.platform == SocialPlatform.tiktok).firstOrNull ??
+        accounts.where((x) => x.platform == SocialPlatform.tiktok && x.auth != null).firstOrNull;
+    if (a?.auth == null) return null;
+    return (jsonDecode(a!.auth!) as Map)['session'] as String?;
+  }
+
+  /// Relit sur sa page TikTok le lien audio d'un son (absent ou expiré).
+  Future<bool> refreshSound(Track t) async {
+    final bridge = tiktok;
+    final c = library.cloudOf(t.id);
+    if (bridge == null || c == null || c.platform != 'tiktok') return false;
+    final session = _sessionOf(c.accountId);
+    if (session == null) return false;
+    try {
+      final s = await bridge.soundFromLink(session, c.pageUrl ?? 'https://www.tiktok.com/music/son-${c.remoteId}');
+      if (s?.playUrl == null) return false;
+      library.db.upsertCloud(t.id, platform: 'tiktok', remoteId: c.remoteId, url: s!.playUrl, accountId: c.accountId, position: c.position);
+      library.reload();
+      return true;
+    } catch (e) {
+      debugPrint('Lien du son ${c.remoteId} : $e');
+      return false;
+    }
+  }
+
+  /// Après une synchronisation : liens audio manquants relus en arrière-plan.
+  Future<void> _resolveMissing(Account a, {int max = 60}) async {
+    final todo = soundsOf(a).where((t) => library.isCloud(t) && library.playable(t).isEmpty).take(max).toList();
+    for (final t in todo) {
+      await refreshSound(t);
+      notifyListeners();
+    }
   }
 
   /// Ajoute un son à partir d'un lien TikTok (page de son ou vidéo).

@@ -639,38 +639,36 @@ class _Section extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    // Façon Réglages iOS : petit titre gris au-dessus d'un groupe sobre.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-      child: Card(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                  if (section != null)
-                    TextButton(
-                      onPressed: () =>
-                          context.read<Settings>().resetSection(section!),
-                      child: Text(context.tr('Réinitialiser', 'Reset')),
-                    ),
-                ],
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 0, 4),
+          child: Row(children: [
+            Expanded(
+              child: Text(
+                title.toUpperCase(),
+                style: t.textTheme.labelMedium?.copyWith(color: t.colorScheme.onSurfaceVariant, letterSpacing: 0.4, fontWeight: FontWeight.w500),
               ),
             ),
-            ...children,
-            const SizedBox(height: 8),
-          ],
+            if (section != null)
+              TextButton(
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: t.textTheme.labelMedium),
+                onPressed: () => context.read<Settings>().resetSection(section!),
+                child: Text(context.tr('Réinitialiser', 'Reset')),
+              ),
+          ]),
         ),
-      ),
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+          ),
+        ),
+      ]),
     );
   }
 }

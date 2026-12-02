@@ -11,6 +11,7 @@ import '../navigation.dart';
 import '../widgets/common.dart';
 import '../widgets/track_tile.dart';
 import 'detail_screens.dart';
+import '../theme.dart';
 
 /// Recherche unifiée (E3) : plein texte, sans accents, pendant la frappe.
 class SearchScreen extends StatefulWidget {
@@ -130,7 +131,7 @@ class _SearchScreenState extends State<SearchScreen> {
             SectionHeader('Albums'),
             for (final a in albums)
               ListTile(
-                leading: Artwork(artwork: a.artwork, size: 48, radius: 8, seed: a.title),
+                leading: Artwork(artwork: a.artwork, size: 48, radius: FloRadius.xs, seed: a.title),
                 title: Text(a.title),
                 subtitle: Text(a.artist),
                 onTap: () {

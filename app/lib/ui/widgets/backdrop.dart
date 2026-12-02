@@ -26,7 +26,7 @@ class Backdrop extends StatelessWidget {
     if (s.themeMode == FloThemeMode.oled) return Colors.black;
     return Theme.of(context).brightness == Brightness.dark
         ? FloColors.night
-        : const Color(0xFFF3F4F9);
+        : Colors.white;
   }
 
   @override
@@ -50,34 +50,11 @@ class Backdrop extends StatelessWidget {
     if (!ambient || k == 0) {
       layer = const SizedBox.expand();
     } else if (path == null) {
-      // Pas de pochette : deux halos discrets aux couleurs FLŌ.
-      layer = DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: const Alignment(-0.8, -0.9),
-            radius: 1.3,
-            colors: [
-              FloColors.indigo.withValues(alpha: (dark ? 0.28 : 0.18) * k),
-              bg.withValues(alpha: 0),
-            ],
-          ),
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: const Alignment(1, 0.9),
-              radius: 1.1,
-              colors: [
-                FloColors.coral.withValues(alpha: (dark ? 0.16 : 0.12) * k),
-                bg.withValues(alpha: 0),
-              ],
-            ),
-          ),
-          child: const SizedBox.expand(),
-        ),
-      );
+      // Pas de pochette : fond neutre, sans halo.
+      layer = const SizedBox.expand();
     } else {
-      final veil = vivid ? (dark ? 0.38 : 0.3) : (dark ? 0.68 : 0.62);
+      // Pages : une simple nuance de la pochette (verre discret) ; lecteur : couleurs franches.
+      final veil = vivid ? (dark ? 0.38 : 0.3) : (dark ? 0.86 : 0.88);
       layer = Stack(
         fit: StackFit.expand,
         children: [

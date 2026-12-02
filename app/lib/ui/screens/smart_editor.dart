@@ -106,7 +106,9 @@ class _SmartPlaylistEditorState extends State<SmartPlaylistEditor> {
         SectionHeader(context.tr('Règles', 'Rules')),
         ListTile(
           title: Text(context.tr('Genre', 'Genre')),
-          trailing: DropdownButton<String?>(
+          trailing: _Choice(
+            child: DropdownButton<String?>(
+            isExpanded: true,
             value: genres.contains(_r.genre) ? _r.genre : null,
             underline: const SizedBox(),
             hint: Text(context.tr('Tous', 'Any')),
@@ -115,6 +117,7 @@ class _SmartPlaylistEditorState extends State<SmartPlaylistEditor> {
               for (final g in genres) DropdownMenuItem(value: g, child: Text(g)),
             ],
             onChanged: (v) => _set(_copy(genre: v)),
+          ),
           ),
         ),
         Padding(
@@ -172,11 +175,17 @@ class _SmartPlaylistEditorState extends State<SmartPlaylistEditor> {
         SectionHeader(context.tr('Ordre et taille', 'Order and size')),
         ListTile(
           title: Text(context.tr('Trier par', 'Sort by')),
-          trailing: DropdownButton<SmartSort>(
-            value: _r.sort,
-            underline: const SizedBox(),
-            items: [for (final s in SmartSort.values) DropdownMenuItem(value: s, child: Text(smartSortName(context, s)))],
-            onChanged: (v) => _set(_copy(sort: v)),
+          trailing: _Choice(
+            child: DropdownButton<SmartSort>(
+              isExpanded: true,
+              value: _r.sort,
+              underline: const SizedBox(),
+              items: [
+                for (final s in SmartSort.values)
+                  DropdownMenuItem(value: s, child: Text(smartSortName(context, s), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (v) => _set(_copy(sort: v)),
+            ),
           ),
         ),
         _NumberRule(
@@ -205,6 +214,16 @@ class _SmartPlaylistEditorState extends State<SmartPlaylistEditor> {
 const _keep = Object();
 
 /// Ligne « critère numérique » : vide = critère désactivé.
+/// Liste déroulante à droite d'une ligne : largeur bornée (écrans étroits).
+class _Choice extends StatelessWidget {
+  const _Choice({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox(width: (MediaQuery.sizeOf(context).width * 0.42).clamp(110.0, 220.0), child: child);
+}
+
 class _NumberRule extends StatefulWidget {
   const _NumberRule({required this.label, required this.value, required this.onChanged});
   final String label;

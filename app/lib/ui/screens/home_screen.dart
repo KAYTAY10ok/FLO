@@ -12,6 +12,7 @@ import '../widgets/mini_player.dart';
 import 'accounts_screen.dart';
 import 'detail_screens.dart';
 import 'smart_import_screen.dart';
+import '../theme.dart';
 
 /// Accueil (E1) : reprendre, ajouts récents, playlists, listes intelligentes.
 class HomeScreen extends StatelessWidget {
@@ -66,7 +67,7 @@ class HomeScreen extends StatelessWidget {
       body: CustomScrollView(slivers: [
         SliverAppBar.large(
           backgroundColor: Colors.transparent,
-          title: Text(_greeting(context), style: t.textTheme.headlineMedium?.copyWith(fontSize: 40)),
+          title: Text(_greeting(context), style: t.textTheme.headlineMedium),
           actions: [
             if (!isDesktopLayout(context)) Padding(padding: const EdgeInsets.only(right: 4), child: FloLogo(size: 18, color: t.colorScheme.onSurface)),
             const Padding(padding: EdgeInsets.only(right: 8), child: AccountButton()),
@@ -83,7 +84,7 @@ class HomeScreen extends StatelessWidget {
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Row(children: [
-                      Artwork(artwork: current.artwork, size: 72, radius: 12, seed: current.title),
+                      Artwork(artwork: current.artwork, size: 72, radius: FloRadius.sm, seed: current.title),
                       const SizedBox(width: 16),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -151,7 +152,7 @@ class HomeScreen extends StatelessWidget {
           SliverToBoxAdapter(child: SectionHeader('Albums')),
           SliverToBoxAdapter(
             child: SizedBox(
-              height: 210,
+              height: 150 + 14 + 44 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -173,7 +174,8 @@ class HomeScreen extends StatelessWidget {
       SliverToBoxAdapter(child: SectionHeader(title, action: onMore == null ? null : context.tr('Tout voir', 'See all'), onAction: onMore)),
       SliverToBoxAdapter(
         child: SizedBox(
-          height: 200,
+          // Pochette + deux lignes de texte, à la taille de texte choisie.
+          height: 140 + 10 + 40 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -184,10 +186,10 @@ class HomeScreen extends StatelessWidget {
               return SizedBox(
                 width: 140,
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(FloRadius.sm),
                   onTap: () => player.playTrack(tr, context: tracks),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Artwork(artwork: tr.artwork, size: 140, radius: 14, seed: tr.album + tr.title),
+                    Artwork(artwork: tr.artwork, size: 140, radius: FloRadius.sm, seed: tr.album + tr.title),
                     const SizedBox(height: 6),
                     Text(tr.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall),
                     Text(tr.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
@@ -209,5 +211,6 @@ class _QuickChip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => ActionChip(avatar: Icon(icon, size: 18), label: Text(label), onPressed: onTap);
+  Widget build(BuildContext context) =>
+      ActionChip(avatar: Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary), label: Text(label), onPressed: onTap);
 }

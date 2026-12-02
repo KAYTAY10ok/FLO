@@ -13,18 +13,19 @@
 
 ## 1. Release GitHub (automatique)
 
-Le workflow `.github/workflows/release.yml` se déclenche quand une **release est publiée** sur GitHub :
+Une nouvelle version est publiée **toute seule** dès qu'elle arrive sur `main` :
 
-1. **Windows** (machine `windows-latest`) : `flutter build windows`, puis
+1. Change `version:` dans `app/pubspec.yaml` et ajoute `docs/release-notes/vX.Y.Z.md`.
+2. Fusionne sur `main`. Le workflow `.github/workflows/auto-release.yml` crée l'étiquette `vX.Y.Z` et la release (avec les notes), puis appelle `release.yml`.
+
+`release.yml` construit et attache, environ 15 à 20 minutes plus tard :
+1. **Windows** (machine `windows-latest`) :
    - `FLO-Setup-X.Y.Z-windows-x64.exe` : installateur Inno Setup (sans droits administrateur) ;
    - `FLO-X.Y.Z-windows-x64-portable.zip` : version portable ;
    - `FLO-X.Y.Z-store.msix` : paquet Store, **seulement** si les variables Store ci-dessous existent.
-2. **iOS** (machine `macos-latest`) : `flutter build ios --no-codesign`, puis `FLO-X.Y.Z-ios-unsigned.ipa`.
-3. Les fichiers sont **attachés à la release** environ 15 minutes après sa publication.
+2. **iOS** (Mac Intel `macos-15-intel`, car les Mac ARM de GitHub sont souvent saturés) : `FLO-X.Y.Z-ios-unsigned.ipa`.
 
-Pour une nouvelle version :
-1. Change `version:` dans `app/pubspec.yaml` et ajoute `docs/release-notes/vX.Y.Z.md`.
-2. Sur GitHub, va dans **Releases › Draft a new release**, crée l'étiquette `vX.Y.Z` sur la bonne branche, colle les notes de version, puis clique sur **Publish release**.
+Une release publiée à la main sur GitHub (Releases › Draft a new release) déclenche aussi la construction. Si un fichier manque, Actions › Release › **Run workflow** reconstruit une release existante (étiquette, plateforme, machine Mac).
 
 Les compilations tournent aussi à chaque push sur une branche `claude/**`, pour vérifier qu'elles passent, sans publier.
 

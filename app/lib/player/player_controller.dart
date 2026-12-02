@@ -43,6 +43,10 @@ class PlayerController extends ChangeNotifier {
   final Library library;
   final Settings settings;
   final PlayQueue queue;
+
+  /// Relit le lien audio d'un son en ligne (absent ou expiré) ; vrai si trouvé.
+  Future<bool> Function(Track track)? refreshSource;
+  final _refreshed = <int>{};
   final Duration tick;
   final Random _random;
   late final List<Deck> _decks;
@@ -271,7 +275,11 @@ class PlayerController extends ChangeNotifier {
     _finishFadeNow();
     final id = queue.current;
     if (id == null) return;
-    final track = library.byId(id);
+    var track = library.byId(id);
+    if (track != null && library.isCloud(track) && library.playable(track).isEmpty && refreshSource != null) {
+      // Son en ligne sans lien audio : on le relit sur sa page TikTok.
+      if (await refreshSource!(track)) track = library.byId(id);
+    }
     if (track == null || library.playable(track).isEmpty || (!library.isCloud(track) && !library.fileExists(track))) {
       lastError = track == null
           ? 'Titre introuvable'
@@ -346,6 +354,21 @@ class PlayerController extends ChangeNotifier {
 
   void _onError(int deck, String e) {
     if (deck != _active) return;
+    final t = _current;
+    // Son en ligne : le lien a peut-être expiré, on le relit une fois puis on reprend.
+    if (t != null && library.isCloud(t) && refreshSource != null && _refreshed.add(t.id)) {
+      final at = position.value;
+      final wasPlaying = _playing;
+      unawaited(() async {
+        if (await refreshSource!(t) && _current?.id == t.id) {
+          await _startCurrent(play: wasPlaying, at: at);
+        } else {
+          lastError = e;
+          notifyListeners();
+        }
+      }());
+      return;
+    }
     lastError = e;
     notifyListeners();
   }

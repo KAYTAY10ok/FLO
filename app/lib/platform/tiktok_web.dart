@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show Size;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../core/tiktok.dart';
@@ -149,6 +150,9 @@ class TikTokWeb implements TikTokBridge {
         final loaded = Completer<void>();
         final view = HeadlessInAppWebView(
           webViewEnvironment: environment,
+          // Taille d'un écran d'ordinateur : sans elle, la page ne charge pas
+          // la suite des listes (défilement infini) et masque des onglets.
+          initialSize: const Size(1366, 900),
           initialUrlRequest: URLRequest(url: WebUri(url)),
           initialSettings: InAppWebViewSettings(
             userAgent: desktopUserAgent,
@@ -195,13 +199,18 @@ class TikTokWeb implements TikTokBridge {
   @override
   Future<List<TikTokSound>> favoriteSounds(String session, TikTokProfile who, {int? max, void Function(int count)? progress}) =>
       _page(session, who.profileUrl, (page) async {
-        await page.wait(const Duration(seconds: 3));
-        if (!await page.clickTab(const ['favorites-tab', 'favorite-tab'], const ['Favoris', 'Favorites', 'Favoritos', 'Preferiti', 'Favoriten'])) {
-          throw TikTokException('Onglet Favoris introuvable sur TikTok (session expirée ?)', sessionExpired: true);
+        // Onglets cherchés pendant quelques secondes (la page se construit en JavaScript).
+        if (!await page.clickTab(const ['favorites-tab', 'favorite-tab'], const ['Favoris', 'Favorites', 'Favoritos', 'Preferiti', 'Favoriten'],
+            within: const Duration(seconds: 20))) {
+          final url = (await page.c.getUrl())?.toString() ?? '';
+          if (url.contains('/login')) throw TikTokException('Session TikTok expirée : reconnecte le compte', sessionExpired: true);
+          throw TikTokException('Onglet Favoris introuvable sur ton profil TikTok (page : $url)');
         }
         await page.wait(const Duration(seconds: 2));
         await page.drain(); // réponses des vidéos favorites : ignorées
-        if (!await page.clickTab(const ['favorites-sound', 'favorite-sound', 'sound-tab', 'music-tab'], const ['Sons', 'Sounds', 'Sonidos', 'Suoni', 'Musique', 'Music'])) {
+        if (!await page.clickTab(const ['favorites-sound', 'favorite-sound', 'sound-tab', 'music-tab', 'favorites-music'],
+            const ['Sons', 'Sounds', 'Sonidos', 'Suoni', 'Musique', 'Music', 'Sound'],
+            within: const Duration(seconds: 10))) {
           throw TikTokException('Favoris › Sons introuvable sur le site TikTok');
         }
         final sounds = <String, TikTokSound>{};
@@ -217,6 +226,11 @@ class TikTokWeb implements TikTokBridge {
                 sounds.putIfAbsent(s.id, () => s);
               }
             } catch (_) {}
+          }
+          // Secours : sons affichés dans la page (liens /music/…), si la liste
+          // n'est pas passée par une réponse lisible.
+          for (final s in await page.soundsInPage()) {
+            sounds.putIfAbsent(s.id, () => s);
           }
           progress?.call(sounds.length);
           still = sounds.length == before ? still + 1 : 0;
@@ -305,8 +319,53 @@ class _Page {
     }
   }
 
-  /// Clique un onglet repéré par son attribut `data-e2e` ou, sinon, son texte.
-  Future<bool> clickTab(List<String> e2e, List<String> labels) async {
+  /// Sons affichés dans la page : liens `/music/…` avec leur titre et image.
+  Future<List<TikTokSound>> soundsInPage() async {
+    final raw = await c.evaluateJavascript(source: r"""
+      (function () {
+        var out = [], seen = {};
+        document.querySelectorAll('a[href*="/music/"]').forEach(function (a) {
+          var m = (a.getAttribute('href') || '').match(/music\/[^?#]*?-?(\d{6,})/);
+          if (!m || seen[m[1]]) return;
+          var card = a.closest('[data-e2e], li, div') || a;
+          var img = a.querySelector('img') || card.querySelector('img');
+          var title = (a.getAttribute('title') || a.textContent || (img && img.getAttribute('alt')) || '').trim();
+          var author = '';
+          var sub = card.querySelector('[data-e2e*="author"], [class*="Author"], [class*="author"]');
+          if (sub) author = (sub.textContent || '').trim();
+          seen[m[1]] = 1;
+          out.push({ id: m[1], title: title, authorName: author, coverLarge: img ? img.src : null });
+        });
+        return JSON.stringify(out);
+      })()""");
+    if (raw is! String) return const [];
+    try {
+      return [
+        for (final e in (jsonDecode(raw) as List).cast<Map>())
+          TikTokSound(
+            id: '${e['id']}',
+            title: '${e['title'] ?? ''}'.trim().isEmpty ? 'Son TikTok' : '${e['title']}'.split('\n').first.trim(),
+            author: '${e['authorName'] ?? ''}'.trim(),
+            cover: e['coverLarge'] is String && (e['coverLarge'] as String).startsWith('http') ? e['coverLarge'] as String : null,
+          ),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Clique un onglet repéré par son attribut `data-e2e` ou, sinon, son texte ;
+  /// réessaie pendant [within] (la page se construit progressivement).
+  Future<bool> clickTab(List<String> e2e, List<String> labels, {Duration within = Duration.zero}) async {
+    final end = DateTime.now().add(within);
+    while (true) {
+      if (await _clickOnce(e2e, labels)) return true;
+      if (DateTime.now().isAfter(end)) return false;
+      await wait(const Duration(milliseconds: 800));
+    }
+  }
+
+  Future<bool> _clickOnce(List<String> e2e, List<String> labels) async {
     final result = await c.evaluateJavascript(source: '''
       (function () {
         var keys = ${jsonEncode(e2e)}, labels = ${jsonEncode(labels.map((l) => l.toLowerCase()).toList())};

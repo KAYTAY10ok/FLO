@@ -5,6 +5,7 @@ import '../../core/duplicates.dart';
 import '../../core/library.dart';
 import '../i18n.dart';
 import '../widgets/common.dart';
+import '../theme.dart';
 
 /// File de révision des doublons : regroupement non destructif et annulable.
 class DuplicatesScreen extends StatelessWidget {
@@ -47,7 +48,7 @@ class DuplicatesScreen extends StatelessWidget {
           SectionHeader(context.tr('Déjà regroupés (${grouped.length})', 'Already grouped (${grouped.length})')),
           for (final t in grouped)
             ListTile(
-              leading: Artwork(artwork: t.artwork, size: 44, radius: 8, seed: t.title),
+              leading: Artwork(artwork: t.artwork, size: 44, radius: FloRadius.xs, seed: t.title),
               title: Text(t.title),
               subtitle: Text('${t.displayArtist} · ${t.format.toUpperCase()} · ${formatDuration(t.duration)}'),
               trailing: TextButton(onPressed: () => library.ungroup(t), child: Text(context.tr('Séparer', 'Ungroup'))),

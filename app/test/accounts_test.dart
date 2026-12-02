@@ -277,6 +277,16 @@ void main() {
       expect(s.soundsOf(a).length, 4);
     });
 
+    test('TikTok : son sans lien audio, relu sur sa page après la synchronisation', () async {
+      tiktok.sounds = [const TikTokSound(id: '5', title: 'Sans lien', cover: 'https://p/x.jpeg')];
+      final s = service();
+      final a = await s.connectTikTok('c');
+      await pumpEventQueue(times: 50);
+      final t = s.soundsOf(a).single;
+      expect(library.playable(t), 'https://sf16.tiktokcdn.com/obj/lien.mp3');
+      expect(await s.refreshSound(t), isTrue);
+    });
+
     test('TikTok : session expirée, erreur claire', () async {
       final s = service();
       expect(() => s.connectTikTok('expiree'), throwsA(isA<TikTokException>()));

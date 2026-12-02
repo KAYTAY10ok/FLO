@@ -137,7 +137,7 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();
-    expect(find.text('Apparence et accessibilité'), findsOneWidget);
+    expect(find.text('APPARENCE ET ACCESSIBILITÉ'), findsOneWidget);
     await tester.tap(find.text('OLED'));
     await tester.pumpAndSettle();
     expect(settings.themeMode.name, 'oled');

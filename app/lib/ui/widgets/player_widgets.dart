@@ -92,7 +92,8 @@ class TransportControls extends StatelessWidget {
       SizedBox.square(
         dimension: size,
         child: IconButton.filled(
-          style: IconButton.styleFrom(backgroundColor: scheme.onSurface, foregroundColor: scheme.surface),
+          // Bouton rond, discret (pas de grand carré).
+          style: IconButton.styleFrom(backgroundColor: scheme.onSurface, foregroundColor: scheme.surface, shape: const CircleBorder()),
           tooltip: p.playing ? context.tr('Pause', 'Pause') : context.tr('Lecture', 'Play'),
           iconSize: size * 0.55,
           icon: AnimatedSwitcher(

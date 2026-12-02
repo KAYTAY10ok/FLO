@@ -12,6 +12,7 @@ import '../platform/window_service.dart';
 import '../player/player_controller.dart';
 import 'i18n.dart';
 import 'import_actions.dart';
+import 'theme.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/search_screen.dart';
@@ -169,14 +170,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       body = Scaffold(
         extendBody: true,
         body: Column(children: [const ImportBanner(), Expanded(child: _content())]),
-        bottomNavigationBar: SafeArea(
-          top: false,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            // Mini-lecteur seulement dans les listes (Bibliothèque, Recherche).
-            if (_tab == 1 || _tab == 2) const MiniPlayer(),
-            _GlassDock(selected: _tab, onSelect: _select, items: dest),
-          ]),
-        ),
+        bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+          // Mini-lecteur seulement dans les listes (Bibliothèque, Recherche).
+          if (_tab == 1 || _tab == 2) const MiniPlayer(),
+          _GlassDock(selected: _tab, onSelect: _select, items: dest),
+        ]),
       );
     }
 
@@ -215,8 +213,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 }
 
-/// Dock flottant en verre : deux onglets, la pochette en cours au centre
-/// (ouvre le lecteur), deux onglets.
+/// Barre d'onglets en verre sur toute la largeur : deux onglets, la pochette
+/// en cours au centre (ouvre le lecteur), deux onglets.
 class _GlassDock extends StatelessWidget {
   const _GlassDock({required this.selected, required this.onSelect, required this.items});
   final int selected;
@@ -224,24 +222,28 @@ class _GlassDock extends StatelessWidget {
   final List<(IconData, IconData, String)> items;
 
   Widget _tab(BuildContext context, int i) {
-    final on = Theme.of(context).colorScheme.onSurface;
+    final scheme = Theme.of(context).colorScheme;
     final active = i == selected;
+    final color = active ? scheme.primary : scheme.onSurfaceVariant;
     return Expanded(
       child: Semantics(
         selected: active,
         button: true,
         label: items[i].$3,
+        excludeSemantics: true,
         child: InkResponse(
           onTap: () => onSelect(i),
-          radius: 30,
+          radius: 28,
+          highlightShape: BoxShape.rectangle,
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(active ? items[i].$2 : items[i].$1, color: on.withValues(alpha: active ? 1 : 0.45), size: 24),
-            const SizedBox(height: 4),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              width: active ? 4 : 0,
-              height: 4,
-              decoration: BoxDecoration(color: on, shape: BoxShape.circle),
+            Icon(active ? items[i].$2 : items[i].$1, color: color, size: 24),
+            const SizedBox(height: 2),
+            Text(
+              items[i].$3,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(fontSize: 10.5, fontWeight: active ? FontWeight.w600 : FontWeight.w500, color: color),
             ),
           ]),
         ),
@@ -253,48 +255,53 @@ class _GlassDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final track = context.select<PlayerController, Track?>((p) => p.current);
     final playing = context.select<PlayerController, bool>((p) => p.playing);
-    final on = Theme.of(context).colorScheme.onSurface;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-      child: Glass(
-        radius: 34,
-        child: SizedBox(
-          height: 68,
-          child: Row(children: [
-            _tab(context, 0),
-            _tab(context, 1),
-            Semantics(
-              button: true,
-              label: track == null ? context.tr('Tout lire', 'Play all') : context.tr('Ouvrir le lecteur', 'Open player'),
-              child: GestureDetector(
-                onTap: () {
-                  if (track == null) {
-                    context.read<PlayerController>().play();
-                  } else {
-                    openNowPlaying(context);
-                  }
-                },
-                onLongPress: track == null ? null : () => context.read<PlayerController>().togglePlay(),
-                child: Container(
-                  width: 56,
-                  height: 56,
-                  margin: const EdgeInsets.symmetric(horizontal: 6),
-                  padding: const EdgeInsets.all(2.5),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: on.withValues(alpha: playing ? 0.9 : 0.25), width: 1.5),
-                  ),
-                  child: ClipOval(
+    final scheme = Theme.of(context).colorScheme;
+    return Glass(
+      radius: 0,
+      border: false,
+      child: DecoratedBox(
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: scheme.outlineVariant, width: 0.5))),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 56,
+            child: Row(children: [
+              _tab(context, 0),
+              _tab(context, 1),
+              Semantics(
+                button: true,
+                label: track == null ? context.tr('Tout lire', 'Play all') : context.tr('Ouvrir le lecteur', 'Open player'),
+                child: GestureDetector(
+                  onTap: () {
+                    if (track == null) {
+                      context.read<PlayerController>().play();
+                    } else {
+                      openNowPlaying(context);
+                    }
+                  },
+                  onLongPress: track == null ? null : () => context.read<PlayerController>().togglePlay(),
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    margin: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(FloRadius.sm + 1),
+                      border: Border.all(color: playing ? scheme.primary : scheme.outlineVariant, width: playing ? 1.5 : 0.5),
+                    ),
+                    padding: const EdgeInsets.all(1.5),
                     child: track == null
-                        ? ColoredBox(color: on.withValues(alpha: 0.08), child: Icon(Icons.play_arrow_rounded, color: on))
-                        : Artwork(artwork: track.artwork, size: 51, radius: 0, seed: track.album + track.title),
+                        ? DecoratedBox(
+                            decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(FloRadius.sm)),
+                            child: Icon(Icons.play_arrow_rounded, color: scheme.primary),
+                          )
+                        : Artwork(artwork: track.artwork, size: 40, radius: FloRadius.sm, seed: track.album + track.title),
                   ),
                 ),
               ),
-            ),
-            _tab(context, 2),
-            _tab(context, 3),
-          ]),
+              _tab(context, 2),
+              _tab(context, 3),
+            ]),
+          ),
         ),
       ),
     );

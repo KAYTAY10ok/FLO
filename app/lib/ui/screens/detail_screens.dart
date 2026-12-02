@@ -10,6 +10,7 @@ import '../widgets/common.dart';
 import '../widgets/track_tile.dart';
 import '../playlist_files.dart';
 import 'track_picker.dart';
+import '../theme.dart';
 
 /// En-tête de collection : pochette, titre, infos, boutons Lire / Aléatoire.
 class CollectionHeader extends StatelessWidget {
@@ -35,7 +36,7 @@ class CollectionHeader extends StatelessWidget {
     final t = Theme.of(context);
     final player = context.read<PlayerController>();
     final wide = MediaQuery.sizeOf(context).width >= 600;
-    final art = Artwork(artwork: artwork, size: wide ? 200 : 220, radius: 16, seed: title, icon: icon);
+    final art = Artwork(artwork: artwork, size: wide ? 200 : 220, radius: FloRadius.sm, seed: title, icon: icon);
     final info = Column(
       crossAxisAlignment: wide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
       children: [
@@ -184,10 +185,10 @@ class AlbumCard extends StatelessWidget {
     return SizedBox(
       width: width,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(FloRadius.sm),
         onTap: () => pushPage(context, AlbumScreen(albumKey: album.key)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Artwork(artwork: album.artwork, size: width, radius: 14, seed: album.title),
+          Artwork(artwork: album.artwork, size: width, radius: FloRadius.sm, seed: album.title),
           const SizedBox(height: 8),
           Text(album.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
           Text(album.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),

@@ -49,7 +49,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF1A1F3A), FloColors.night, Color(0xFF2A1420)],
+            colors: [Color(0xFF1C1C1E), FloColors.night, Color(0xFF1A0E12)],
           ),
         ),
         child: SafeArea(
@@ -96,7 +96,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     margin: const EdgeInsets.only(right: 6),
                     width: i == _page ? 24 : 8,
                     height: 8,
-                    decoration: BoxDecoration(color: i == _page ? FloColors.indigo : Colors.white24, borderRadius: BorderRadius.circular(4)),
+                    decoration: BoxDecoration(color: i == _page ? FloColors.accent : Colors.white24, borderRadius: BorderRadius.circular(4)),
                   ),
                 const Spacer(),
                 FilledButton(
@@ -118,7 +118,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const FloLogo(size: 72, color: Colors.white),
             const SizedBox(height: 16),
-            Container(width: 64, height: 4, decoration: BoxDecoration(borderRadius: BorderRadius.circular(2), gradient: const LinearGradient(colors: [FloColors.indigo, FloColors.coral, FloColors.amber]))),
+            Container(width: 64, height: 4, decoration: BoxDecoration(borderRadius: BorderRadius.circular(2), color: FloColors.accent)),
             const SizedBox(height: 28),
             Text(context.tr('Toute ta musique.\nSans frontières.\nSans interruption.', 'All your music.\nNo borders.\nNo interruptions.'),
                 textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700, height: 1.3)),
@@ -142,7 +142,7 @@ class _Step extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 56, color: FloColors.indigo),
+            Icon(icon, size: 56, color: FloColors.accent),
             const SizedBox(height: 20),
             Text(title, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
             const SizedBox(height: 12),

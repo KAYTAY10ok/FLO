@@ -19,6 +19,7 @@ import 'smart_editor.dart';
 import 'smart_import_screen.dart';
 import 'track_picker.dart';
 import '../playlist_files.dart';
+import '../theme.dart';
 
 enum TrackSort { title, artist, added, duration, plays }
 
@@ -43,26 +44,35 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
     final library = context.watch<Library>();
     return Scaffold(
       appBar: AppBar(
-        title: Text(context.tr('Bibliothèque', 'Library'), style: Theme.of(context).textTheme.headlineMedium),
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(context.tr('Bibliothèque', 'Library'), style: Theme.of(context).textTheme.headlineMedium),
+        ),
         centerTitle: false,
         actions: [
-          IconButton(
-            tooltip: 'Smart Import',
-            icon: const Icon(Icons.move_to_inbox_rounded),
-            onPressed: () => pushPage(context, const SmartImportScreen()),
-          ),
-          IconButton(
-            tooltip: context.tr('Doublons', 'Duplicates'),
-            icon: const Icon(Icons.layers_rounded),
-            onPressed: () => pushPage(context, const DuplicatesScreen()),
-          ),
-          IconButton(tooltip: context.tr('Réanalyser', 'Rescan'), icon: const Icon(Icons.refresh_rounded), onPressed: () => rescanLibrary(context)),
           IconButton(
             tooltip: context.tr('Ajouter de la musique', 'Add music'),
             icon: const Icon(Icons.add_rounded),
             onPressed: () => pushPage(context, const AddScreen()),
           ),
+          // Actions moins fréquentes regroupées dans « … ».
+          PopupMenuButton<String>(
+            tooltip: context.tr('Plus', 'More'),
+            icon: const Icon(Icons.more_horiz_rounded),
+            onSelected: (v) => switch (v) {
+              'import' => pushPage(context, const SmartImportScreen()),
+              'duplicates' => pushPage(context, const DuplicatesScreen()),
+              _ => rescanLibrary(context),
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'import', child: ListTile(leading: const Icon(Icons.move_to_inbox_rounded), title: const Text('Smart Import'), contentPadding: EdgeInsets.zero)),
+              PopupMenuItem(value: 'duplicates', child: ListTile(leading: const Icon(Icons.layers_rounded), title: Text(context.tr('Doublons', 'Duplicates')), contentPadding: EdgeInsets.zero)),
+              PopupMenuItem(value: 'rescan', child: ListTile(leading: const Icon(Icons.refresh_rounded), title: Text(context.tr('Réanalyser', 'Rescan')), contentPadding: EdgeInsets.zero)),
+            ],
+          ),
           const AccountButton(),
+          const SizedBox(width: 4),
         ],
         bottom: TabBar(
           controller: _tabs,
@@ -134,8 +144,16 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
               label: Text(context.tr('Aléatoire', 'Shuffle'), maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
           ),
-          const Spacer(),
-          Text(context.tr('${tracks.length} titres', '${tracks.length} tracks'), style: Theme.of(context).textTheme.bodySmall),
+          // Le compteur prend la place restante et se cale à droite (près du tri).
+          Expanded(
+            child: Text(
+              context.tr('${tracks.length} titres', '${tracks.length} tracks'),
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
           PopupMenuButton<TrackSort>(
             tooltip: context.tr('Trier', 'Sort'),
             icon: const Icon(Icons.sort_rounded),
@@ -169,11 +187,13 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
     if (albums.isEmpty) {
       return EmptyState(icon: Icons.album_rounded, title: context.tr('Aucun album', 'No albums'), message: context.tr('Les albums viennent des tags de tes fichiers.', 'Albums come from your files’ tags.'));
     }
-    return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 140),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 200, mainAxisSpacing: 20, crossAxisSpacing: 16, childAspectRatio: 0.78),
-      itemCount: albums.length,
-      itemBuilder: (context, i) => AlbumCard(album: albums[i]),
+    return LayoutBuilder(
+      builder: (context, box) => GridView.builder(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 140),
+        gridDelegate: coverGridDelegate(context, box.maxWidth - 40, spacing: 16, runSpacing: 20),
+        itemCount: albums.length,
+        itemBuilder: (context, i) => AlbumCard(album: albums[i]),
+      ),
     );
   }
 
@@ -237,7 +257,7 @@ class PlaylistsTab extends StatelessWidget {
       ),
       for (final p in library.playlists)
         ListTile(
-          leading: Artwork(artwork: library.resolve(p.trackIds).map((t) => t.artwork).whereType<String>().firstOrNull, size: 52, radius: 10, seed: p.name, icon: Icons.queue_music_rounded),
+          leading: Artwork(artwork: library.resolve(p.trackIds).map((t) => t.artwork).whereType<String>().firstOrNull, size: 52, radius: FloRadius.sm, seed: p.name, icon: Icons.queue_music_rounded),
           title: Text(p.name),
           subtitle: Text(context.tr('${p.trackIds.length} titre(s)', '${p.trackIds.length} track(s)')),
           onTap: () => pushPage(context, PlaylistScreen(id: p.id)),
