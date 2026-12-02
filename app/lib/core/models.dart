@@ -163,7 +163,16 @@ enum SmartPlaylistKind { recentlyAdded, mostPlayed, neverPlayed, forgotten, favo
 
 /// Lien conservé depuis un réseau social, en attente du vrai morceau.
 class Find {
-  Find({required this.id, required this.url, required this.kind, this.title, this.savedAt, required this.addedAt, this.trackId, this.external, this.caption, this.author});
+  Find({required this.id, required this.url, required this.kind, this.title, this.savedAt, required this.addedAt, this.trackId, this.external, this.caption, this.author, this.thumbnail, this.accountId, this.download});
+
+  /// Miniature (aperçu) et compte d'origine.
+  final String? thumbnail;
+  final int? accountId;
+
+  /// Téléchargement : null, 'queued', 'running', 'failed:raison'.
+  final String? download;
+  bool get downloading => download == 'queued' || download == 'running';
+  String? get downloadError => download != null && download!.startsWith('failed:') ? download!.substring(7) : null;
   final int id;
   final String url;
   final FindKind kind;
@@ -186,6 +195,19 @@ class Find {
   String get searchTerm => (title ?? caption ?? '').trim();
   String? get externalId => external?.split('|').first.split(':').last;
   String? get externalLabel => external != null && external!.contains('|') ? external!.split('|').sublist(1).join('|') : null;
+}
+
+/// Compte connecté (YouTube par connexion Google, TikTok par export de données).
+class Account {
+  Account({required this.id, required this.platform, required this.name, this.avatar, this.auth, this.syncedAt});
+  final int id;
+  final SocialPlatform platform;
+  final String name;
+  final String? avatar;
+
+  /// Jetons OAuth (JSON), seulement pour YouTube.
+  final String? auth;
+  final DateTime? syncedAt;
 }
 
 class ListeningStats {

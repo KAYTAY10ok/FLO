@@ -9,6 +9,7 @@ import '../navigation.dart';
 import '../widgets/common.dart';
 import '../widgets/sources_panel.dart';
 import '../widgets/mini_player.dart';
+import 'accounts_screen.dart';
 import 'detail_screens.dart';
 import 'smart_import_screen.dart';
 
@@ -40,7 +41,10 @@ class HomeScreen extends StatelessWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(context.tr('Bienvenue dans FLŌ', 'Welcome to FLŌ'), style: t.textTheme.headlineMedium),
+                  Row(children: [
+                    Expanded(child: Text(context.tr('Bienvenue dans FLŌ', 'Welcome to FLŌ'), style: t.textTheme.headlineMedium)),
+                    const AccountButton(),
+                  ]),
                   const SizedBox(height: 8),
                   Text(
                     context.tr('Ajoute ta musique : elle reste sur cet appareil et s\'écoute hors ligne.', 'Add your music: it stays on this device and plays offline.'),
@@ -64,7 +68,8 @@ class HomeScreen extends StatelessWidget {
           backgroundColor: Colors.transparent,
           title: Text(_greeting(context), style: t.textTheme.headlineMedium?.copyWith(fontSize: 40)),
           actions: [
-            if (!isDesktopLayout(context)) Padding(padding: const EdgeInsets.only(right: 20), child: FloLogo(size: 18, color: t.colorScheme.onSurface)),
+            if (!isDesktopLayout(context)) Padding(padding: const EdgeInsets.only(right: 4), child: FloLogo(size: 18, color: t.colorScheme.onSurface)),
+            const Padding(padding: EdgeInsets.only(right: 8), child: AccountButton()),
           ],
         ),
         if (current != null)

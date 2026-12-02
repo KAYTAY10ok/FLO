@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flo/analysis/analysis_service.dart';
+import 'package:flo/core/accounts_service.dart';
 import 'package:flo/core/database.dart';
 import 'package:flo/core/library.dart';
 import 'package:flo/core/paths.dart';
@@ -54,6 +55,7 @@ void main() {
       ChangeNotifierProvider.value(value: adaptive),
       ChangeNotifierProvider.value(value: WindowService.instance),
       ChangeNotifierProvider.value(value: AnalysisService(library, settings, decoder: (_, _) async => null)),
+      ChangeNotifierProvider.value(value: AccountsService(library: library, settings: settings)),
     ], child: const FloApp());
   }
 

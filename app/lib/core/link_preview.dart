@@ -7,9 +7,10 @@ import 'smart_import.dart';
 /// Aperçu public d'un lien (service oEmbed officiel de TikTok ou YouTube) :
 /// légende, auteur. N'est appelé que sur demande de l'utilisateur.
 class LinkPreview {
-  const LinkPreview({this.caption, this.author});
+  const LinkPreview({this.caption, this.author, this.thumbnail});
   final String? caption;
   final String? author;
+  final String? thumbnail;
 }
 
 /// Requête GET : retourne (code HTTP, corps, adresse de redirection éventuelle).
@@ -67,7 +68,7 @@ Future<LinkPreview?> fetchLinkPreview(String url, {HttpGet? get}) async {
     final json = jsonDecode(body);
     if (json is! Map) return null;
     String? clean(Object? v) => v is String && v.trim().isNotEmpty ? v.trim() : null;
-    return LinkPreview(caption: clean(json['title']), author: clean(json['author_name']));
+    return LinkPreview(caption: clean(json['title']), author: clean(json['author_name']), thumbnail: clean(json['thumbnail_url']));
   } on TimeoutException {
     return null;
   } on SocketException {

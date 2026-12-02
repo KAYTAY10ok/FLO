@@ -10,10 +10,11 @@ import '../i18n.dart';
 import '../import_actions.dart';
 import '../navigation.dart';
 import '../widgets/common.dart';
-import '../widgets/sources_panel.dart';
 import '../widgets/track_tile.dart';
 import 'detail_screens.dart';
 import 'duplicates_screen.dart';
+import 'accounts_screen.dart';
+import 'add_screen.dart';
 import 'smart_editor.dart';
 import 'smart_import_screen.dart';
 import 'track_picker.dart';
@@ -59,8 +60,9 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
           IconButton(
             tooltip: context.tr('Ajouter de la musique', 'Add music'),
             icon: const Icon(Icons.add_rounded),
-            onPressed: () => showSourcesSheet(context),
+            onPressed: () => pushPage(context, const AddScreen()),
           ),
+          const AccountButton(),
         ],
         bottom: TabBar(
           controller: _tabs,
@@ -85,7 +87,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
                   : context.tr('Importe des fichiers, ajoute un dossier ou glisse-dépose ta musique ici.',
                       'Import files, add a folder or drag and drop your music here.'),
               action: context.tr('Ajouter de la musique', 'Add music'),
-              onAction: () => showSourcesSheet(context),
+              onAction: () => pushPage(context, const AddScreen()),
             )
           : TabBarView(controller: _tabs, children: [
               _tracksTab(library),

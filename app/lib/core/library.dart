@@ -156,7 +156,15 @@ class Library extends ChangeNotifier {
     // Liens normalisés (un son TikTok = une entrée) ; titre lu dans les liens de sons.
     final n = db.addFinds([
       for (final e in picked)
-        FindEntry(url: canonicalUrl(e.url), kind: e.kind, date: e.date, title: e.title ?? tiktokSoundTitle(e.url)),
+        FindEntry(
+          url: canonicalUrl(e.url),
+          kind: e.kind,
+          date: e.date,
+          title: e.title ?? tiktokSoundTitle(e.url),
+          thumbnail: e.thumbnail,
+          author: e.author,
+          accountId: e.accountId,
+        ),
     ]);
     // Déjà dans la bibliothèque : aussitôt « trouvé », rien à retélécharger.
     autoLinkFinds();
@@ -173,7 +181,7 @@ class Library extends ChangeNotifier {
       if (platform != SocialPlatform.tiktok && platform != SocialPlatform.youtube) continue;
       final p = await fetchLinkPreview(f.url, get: get);
       if (p != null && (p.caption != null || p.author != null)) {
-        db.setFindPreview(f.id, p.caption, p.author);
+        db.setFindPreview(f.id, p.caption, p.author, thumbnail: p.thumbnail);
         // YouTube : « Artiste - Titre » devient le titre noté (puis association automatique).
         final song = songTitleFromPreview(platform, p);
         if (f.title == null && song != null) db.renameFind(f.id, song);

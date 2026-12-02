@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../i18n.dart';
 import '../import_actions.dart';
 import '../navigation.dart';
+import '../screens/accounts_screen.dart';
 import '../screens/iphone_music_screen.dart';
 import '../screens/smart_import_screen.dart';
 
@@ -32,9 +33,15 @@ class SourcesPanel extends StatelessWidget {
             onTap: () => pushPage(context, const IphoneMusicScreen()),
           ),
         _Source(
-          icon: Icons.music_video_rounded,
-          title: context.tr('Favoris TikTok / Instagram', 'TikTok / Instagram favorites'),
-          subtitle: context.tr('Tes favoris, liens partagés et vidéos enregistrées', 'Your favorites, shared links and saved videos'),
+          icon: Icons.account_circle_rounded,
+          title: context.tr('Comptes YouTube / TikTok', 'YouTube / TikTok accounts'),
+          subtitle: context.tr('Tes favoris proposés avec nom et image', 'Your favorites suggested with name and image'),
+          onTap: () => pushPage(context, const AccountsScreen()),
+        ),
+        _Source(
+          icon: Icons.link_rounded,
+          title: context.tr('Liens et vidéos', 'Links and videos'),
+          subtitle: context.tr('Coller un lien, son d\'une vidéo enregistrée', 'Paste a link, audio from a saved video'),
           onTap: () => pushPage(context, const SmartImportScreen()),
         ),
         if (Platform.isWindows)

@@ -2,13 +2,17 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import 'analysis/analysis_service.dart';
+import 'core/accounts_service.dart';
 import 'core/database.dart';
+import 'core/downloader.dart';
 import 'core/library.dart';
 import 'core/paths.dart';
 import 'core/settings.dart';
+import 'platform/google_sign_in.dart';
 import 'platform/system_media.dart';
 import 'platform/tray_service.dart';
 import 'platform/window_service.dart';
@@ -43,6 +47,15 @@ Future<void> main() async {
   final english = FloLanguage.resolve(settings.language) == 'en';
   unawaited(TrayService.attach(player, tr: (fr, en) => english ? en : fr));
 
+  // Comptes YouTube / TikTok et téléchargements (yt-dlp sur ordinateur seulement).
+  final accounts = AccountsService(
+    library: library,
+    settings: settings,
+    downloader: AudioDownloader.supported ? AudioDownloader(toolsDir: p.join(paths.support.path, 'tools'), cookiesBrowser: settings.cookiesBrowser) : null,
+    signIn: () => GoogleSignIn.signIn(settings),
+    youtubeClient: () => GoogleSignIn.clientFor(settings),
+  );
+
   runApp(MultiProvider(
     providers: [
       ChangeNotifierProvider.value(value: settings),
@@ -50,6 +63,7 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: player),
       ChangeNotifierProvider.value(value: adaptive),
       ChangeNotifierProvider.value(value: analysis),
+      ChangeNotifierProvider.value(value: accounts),
       ChangeNotifierProvider.value(value: WindowService.instance),
     ],
     child: const FloApp(),
@@ -57,4 +71,6 @@ Future<void> main() async {
 
   // Nouveaux fichiers dans les dossiers suivis / le dossier Documents iOS.
   unawaited(library.rescan().whenComplete(analysis.start));
+  // Nouveaux favoris des comptes connectés (et miniatures manquantes).
+  unawaited(accounts.syncAll().whenComplete(accounts.fetchMissingPreviews));
 }
