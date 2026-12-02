@@ -235,3 +235,31 @@ abstract class TikTokBridge {
 /// Vrai si la liste de cookies contient une session TikTok connectée.
 bool hasTikTokSession(List<Map<String, Object?>> cookies) =>
     cookies.any((c) => (c['name'] == 'sessionid' || c['name'] == 'sessionid_ss') && '${c['value'] ?? ''}'.isNotEmpty);
+
+/// Date d'expiration d'un cookie en millisecondes (null = cookie de session).
+/// WebView2 la donne en secondes (−1 pour une session), WebKit en millisecondes.
+int? cookieExpiryMs(Object? raw) {
+  if (raw is! num || raw <= 0) return null;
+  return raw < 100000000000 ? (raw * 1000).round() : raw.round();
+}
+
+/// Pseudo dans un lien de profil `tiktok.com/@pseudo` (ou `/@pseudo`).
+String? profileIdFromUrl(String url) {
+  final m = RegExp(r'(?:tiktok\.com)?/@([A-Za-z0-9._-]+)').firstMatch(url);
+  return m == null ? null : Uri.decodeComponent(m.group(1)!);
+}
+
+/// Compte connecté d'après `passport/web/account/info` (réponse JSON du site).
+TikTokProfile? parsePassportAccount(Object? json) {
+  if (json is! Map) return null;
+  final d = json['data'];
+  if (d is! Map) return null;
+  final id = _str(d['username']) ?? _str(d['unique_id']);
+  if (id == null || id.isEmpty) return null;
+  return TikTokProfile(
+    uniqueId: id,
+    nickname: _str(d['screen_name']) ?? _str(d['nickname']) ?? '',
+    avatar: _url(d['avatar_url']) ?? _url(d['avatar_larger']) ?? _url(d['avatar_thumb']),
+    secUid: _str(d['sec_user_id']),
+  );
+}

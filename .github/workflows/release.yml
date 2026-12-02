@@ -11,8 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Étiquette de la release à compléter (ex. v1.1.0)
-        required: true
+        description: Étiquette de la release à compléter (ex. v1.1.0) ; vide = simple compilation de la branche
+        required: false
+        default: ''
       platform:
         description: Ce qu'il faut reconstruire
         type: choice
@@ -98,7 +99,8 @@ jobs:
   ios:
     name: iOS (IPA non signée)
     if: ${{ inputs.platform != 'windows' }}
-    runs-on: ${{ inputs.mac_runner || 'macos-latest' }}
+    # Mac Intel par défaut : les Mac ARM de GitHub sont souvent saturés (job jamais démarré).
+    runs-on: ${{ inputs.mac_runner || 'macos-15-intel' }}
     defaults:
       run:
         working-directory: app
@@ -131,7 +133,7 @@ jobs:
     name: Release GitHub
     needs: [windows, ios]
     # Seulement pour une release ; attache ce qui a été construit.
-    if: ${{ !cancelled() && github.event_name != 'push' }}
+    if: ${{ !cancelled() && (github.event_name == 'release' || inputs.tag != '') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

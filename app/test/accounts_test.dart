@@ -268,6 +268,15 @@ void main() {
       expect(library.isCloud(library.tracks.single), isFalse);
     });
 
+    test('TikTok : profil lu pendant la connexion (pas de nouvelle lecture cachée)', () async {
+      final s = service();
+      final a = await s.connectTikTok('cookies', profile: const TikTokProfile(uniqueId: 'lina', nickname: 'Lina', avatar: 'https://p16/lina.jpeg'));
+      expect(a.name, '@lina');
+      expect(a.avatar, 'https://p16/lina.jpeg');
+      expect(tiktok.sessions, ['cookies'], reason: 'seulement la lecture des favoris');
+      expect(s.soundsOf(a).length, 4);
+    });
+
     test('TikTok : session expirée, erreur claire', () async {
       final s = service();
       expect(() => s.connectTikTok('expiree'), throwsA(isA<TikTokException>()));

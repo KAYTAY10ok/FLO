@@ -97,10 +97,10 @@ class AccountsService extends ChangeNotifier {
 
   /// Connexion TikTok faite dans l'app : [session] = cookies du compte.
   /// Le profil puis les sons favoris sont récupérés en arrière-plan.
-  Future<Account> connectTikTok(String session) async {
+  Future<Account> connectTikTok(String session, {TikTokProfile? profile}) async {
     final bridge = tiktok;
     if (bridge == null) throw TikTokException('TikTok indisponible sur cet appareil');
-    final who = await bridge.profile(session);
+    final who = profile ?? await bridge.profile(session);
     final name = '@${who.uniqueId}';
     final existing = accounts.where((a) => a.platform == SocialPlatform.tiktok && a.name == name).firstOrNull;
     final id = existing?.id ?? library.db.createAccount(SocialPlatform.tiktok, name, avatar: who.avatar, auth: _tiktokAuth(session, who));
