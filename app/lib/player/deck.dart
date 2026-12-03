@@ -40,6 +40,15 @@ abstract class Deck {
 
 class MediaKitDeck implements Deck {
   MediaKitDeck() : _player = Player(configuration: const PlayerConfiguration(title: 'FLŌ', logLevel: MPVLogLevel.error)) {
+    // Sortie audio au format fixe : passer d'un MP3 à un M4A ne la recrée pas.
+    // (Sur iPhone, fermer une sortie audio désactive la session audio de toute
+    // l'app : l'autre platine se tait et iOS suspend FLŌ en arrière-plan.)
+    final pl = _player.platform;
+    if (pl is NativePlayer) {
+      for (final (k, v) in const [('audio-samplerate', '48000'), ('audio-channels', 'stereo'), ('audio-format', 'float'), ('gapless-audio', 'weak')]) {
+        unawaited(pl.setProperty(k, v).catchError((_) {}));
+      }
+    }
     // Effet refusé par la bibliothèque audio (« Audio filter initialized
     // failed ») : effets retirés, titre relancé au même endroit. Le reste
     // de l'app ne voit pas cette erreur.
@@ -99,7 +108,24 @@ class MediaKitDeck implements Deck {
     if (_filters.isNotEmpty && !filtersUnsupported) await setFilters(_filters);
   }
 
+  /// Un fichier a déjà été chargé : les suivants sont chargés sans « stop ».
+  bool _loaded = false;
+
   Future<void> _open(String path, {bool play = false}) async {
+    final native = _player.platform;
+    if (_loaded && native is NativePlayer && !path.startsWith('http')) {
+      // `open` de media_kit commence par « stop », qui ferme la sortie audio :
+      // sur iPhone cela coupe le son de toute l'app. On remplace le fichier.
+      try {
+        await native.command(['loadfile', path, 'replace']);
+        // Après le chargement : l'état de lecture (une fin de titre laisse mpv en pause).
+        await native.setProperty('pause', play ? 'no' : 'yes');
+        return;
+      } catch (_) {
+        // Repli : ouverture classique.
+      }
+    }
+    _loaded = true;
     // Son seul : une vidéo (son TikTok tiré d'une vidéo) est lue sans image.
     final platform = _player.platform;
     if (!_audioOnly && platform is NativePlayer) {
@@ -121,7 +147,9 @@ class MediaKitDeck implements Deck {
   @override
   Future<void> pause() => _player.pause();
   @override
-  Future<void> stop() => _player.stop();
+  // Une platine arrêtée est mise en pause, fichier gardé : sa sortie audio
+  // reste ouverte (la fermer couperait le son de l'autre platine sur iPhone).
+  Future<void> stop() => _player.pause();
   @override
   Future<void> seek(Duration position) => _player.seek(position);
   @override
