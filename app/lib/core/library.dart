@@ -468,8 +468,46 @@ class Library extends ChangeNotifier {
 
   CloudSource? cloudOf(int trackId) => _cloud[trackId];
 
-  /// Ce que le lecteur ouvre : fichier local, ou lien audio en ligne.
-  String playable(Track t) => isCloud(t) ? (_cloud[t.id]?.url ?? '') : paths.resolve(t.path);
+  /// Ce que le lecteur ouvre : fichier local ; pour un son en ligne, sa copie
+  /// en cache (vérifiée) si elle existe, sinon son lien audio.
+  String playable(Track t) => isCloud(t) ? (cachedCloudFile(t)?.path ?? _cloud[t.id]?.url ?? '') : paths.resolve(t.path);
+
+  /// Cache des sons en ligne écoutés (fichiers audio vérifiés).
+  Directory get cloudCacheDir => Directory(p.join(paths.support.path, 'cloud-cache'));
+
+  static const _cacheExts = ['.mp3', '.m4a', '.mp4', '.ogg', '.webm', '.flac', '.wav'];
+
+  /// Nom de base (sans extension) du fichier en cache d'un son en ligne.
+  String? cloudCacheBase(Track t) {
+    final c = _cloud[t.id];
+    return c == null ? null : p.join(cloudCacheDir.path, '${c.platform}-${c.remoteId}');
+  }
+
+  File? cachedCloudFile(Track t) {
+    final base = cloudCacheBase(t);
+    if (base == null) return null;
+    for (final ext in _cacheExts) {
+      final f = File('$base$ext');
+      if (f.existsSync() && f.lengthSync() > 1024) return f;
+    }
+    return null;
+  }
+
+  /// Garde le cache sous [maxBytes] (les sons écoutés le moins récemment partent).
+  void trimCloudCache({int maxBytes = 400 * 1024 * 1024}) {
+    final d = cloudCacheDir;
+    if (!d.existsSync()) return;
+    final files = d.listSync().whereType<File>().toList()..sort((a, b) => b.statSync().accessed.compareTo(a.statSync().accessed));
+    var total = 0;
+    for (final f in files) {
+      total += f.lengthSync();
+      if (total > maxBytes || f.path.endsWith('.download') || f.path.endsWith('.part')) {
+        try {
+          f.deleteSync();
+        } catch (_) {}
+      }
+    }
+  }
 
   /// Sons en ligne d'un compte, dans l'ordre des favoris.
   List<Track> cloudTracksOf(int accountId) {

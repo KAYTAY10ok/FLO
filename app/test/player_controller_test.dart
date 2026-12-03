@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flo/core/database.dart';
+import 'package:flo/core/downloader.dart';
 import 'package:flo/core/library.dart';
 import 'package:flo/core/paths.dart';
 import 'package:flo/core/settings.dart';
@@ -176,6 +177,36 @@ void main() {
     await pumpEventQueue(times: 20);
     expect(refreshes, 2);
     expect(player.lastError, 'HTTP 403');
+  });
+
+  test('son en ligne : affiché aussitôt, audio préparé (cache) puis joué ; échec expliqué', () async {
+    final db = library.db;
+    final id = db.insertTrack(path: '${Library.cloudPrefix}tiktok:77', title: 'Son préparé', durationMs: 30000);
+    db.upsertCloud(id, platform: 'tiktok', remoteId: '77', url: 'https://sf/77.mp3');
+    library.reload();
+    final cache = File('${library.cloudCacheBase(library.byId(id)!)!}.mp3');
+    var seenLoading = false;
+    player.addListener(() {
+      if (player.loading && player.current?.id == id) seenLoading = true;
+    });
+    player.prepareSource = (t) async {
+      cache.parent.createSync(recursive: true);
+      cache.writeAsBytesSync(List.filled(2048, 1));
+      return cache.path;
+    };
+    await player.playTracks([library.byId(id)!]);
+    expect(seenLoading, isTrue, reason: 'titre affiché pendant la préparation');
+    expect(FakeDeck.all[0].path, cache.path, reason: 'le fichier vérifié, pas le lien');
+    expect(player.playing, isTrue);
+
+    final id2 = db.insertTrack(path: '${Library.cloudPrefix}tiktok:78', title: 'Son refusé', durationMs: 30000);
+    db.upsertCloud(id2, platform: 'tiktok', remoteId: '78', url: 'https://sf/78.mp3');
+    library.reload();
+    player.prepareSource = (t) async => throw DownloadException('Son illisible depuis TikTok (HTTP 403)');
+    await player.playTracks([library.byId(id2)!]);
+    expect(player.lastError, '« Son refusé » : Son illisible depuis TikTok (HTTP 403)');
+    expect(player.playing, isFalse);
+    expect(player.current?.title, 'Son refusé');
   });
 
   test('AutoRemix Smooth : fondu enchaîné à puissance constante', () async {

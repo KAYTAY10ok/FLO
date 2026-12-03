@@ -14,6 +14,7 @@ import '../../platform/iphone_music.dart';
 import '../../player/player_controller.dart';
 import '../../core/accounts_service.dart';
 import '../link_actions.dart';
+import 'add_screen.dart' show importTikTokExportFile;
 import '../theme.dart';
 import '../widgets/track_tile.dart';
 import '../i18n.dart';
@@ -435,19 +436,16 @@ Future<void> importSocialExport(BuildContext context) async {
     if (context.mounted) showSnack(context, context.tr('Fichier illisible : $e', 'Unreadable file: $e'));
     return;
   }
-  // Sons favoris TikTok : directement des sons jouables du compte TikTok.
+  // Export TikTok : sons favoris jouables (ou, à défaut, sons des vidéos
+  // favorites), avec le détail de ce qui a été lu.
   final service = context.read<AccountsService>();
-  final sounds = entries.where((e) => e.platform == SocialPlatform.tiktok && e.kind == FindKind.sound).length;
-  if (sounds > 0 && service.tiktok != null) {
-    final n = await service.importFavoriteSoundsExport(path);
-    entries = entries.where((e) => !(e.platform == SocialPlatform.tiktok && e.kind == FindKind.sound)).toList();
-    if (context.mounted) {
-      showSnack(context, context.tr('$n son(s) favori(s) TikTok ajouté(s) : noms tout de suite, images et audio en arrière-plan', '$n TikTok favorite sound(s) added: names now, images and audio in the background'));
-    }
+  final hasTikTok = entries.any((e) => e.platform == SocialPlatform.tiktok);
+  if (hasTikTok && service.tiktok != null) {
+    await importTikTokExportFile(context, path);
+    return;
   }
   final social = entries.where((e) => e.platform != SocialPlatform.other).toList();
   if (!context.mounted) return;
-  if (social.isEmpty && sounds > 0) return;
   if (social.isEmpty) {
     showSnack(context, context.tr('Aucun lien TikTok ou Instagram trouvé dans ce fichier', 'No TikTok or Instagram link found in this file'));
     return;

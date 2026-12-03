@@ -98,7 +98,9 @@ class TransportControls extends StatelessWidget {
           iconSize: size * 0.55,
           icon: AnimatedSwitcher(
             duration: const Duration(milliseconds: 180),
-            child: Icon(p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, key: ValueKey(p.playing)),
+            child: p.loading
+                ? SizedBox.square(key: const ValueKey('loading'), dimension: size * 0.4, child: CircularProgressIndicator(strokeWidth: 2.5, color: scheme.surface))
+                : Icon(p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, key: ValueKey(p.playing)),
           ),
           onPressed: p.togglePlay,
         ),

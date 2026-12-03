@@ -60,11 +60,14 @@ class MiniPlayer extends StatelessWidget {
                   ]),
                 ),
                 Consumer<PlayerController>(
-                  builder: (context, p, _) => IconButton(
-                    tooltip: p.playing ? context.tr('Pause', 'Pause') : context.tr('Lecture', 'Play'),
-                    icon: Icon(p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 30),
-                    onPressed: p.togglePlay,
-                  ),
+                  builder: (context, p, _) => p.loading
+                      // Son TikTok en préparation (téléchargement et vérification).
+                      ? const Padding(padding: EdgeInsets.all(12), child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2)))
+                      : IconButton(
+                          tooltip: p.playing ? context.tr('Pause', 'Pause') : context.tr('Lecture', 'Play'),
+                          icon: Icon(p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 30),
+                          onPressed: p.togglePlay,
+                        ),
                 ),
                 IconButton(tooltip: context.tr('Suivant', 'Next'), icon: const Icon(Icons.skip_next_rounded, size: 28), onPressed: player.next),
               ]),

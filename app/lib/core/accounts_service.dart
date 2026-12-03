@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import 'audio_check.dart';
 import 'downloader.dart';
 import 'http_util.dart' as http;
 import 'library.dart';
@@ -16,6 +17,23 @@ import 'social_export.dart';
 import 'storage.dart';
 import 'tiktok.dart';
 import 'youtube.dart';
+
+/// Téléchargement d'un fichier (en-têtes optionnels, ex. cookies TikTok).
+typedef FileDownload = Future<void> Function(String url, String dest, {Map<String, String>? headers});
+
+/// Ce qu'un export TikTok a donné.
+class ExportReport {
+  const ExportReport({required this.sounds, required this.summary, required this.videoLinks});
+
+  /// Sons favoris ajoutés (ou en cours de lecture pour les liens courts).
+  final int sounds;
+
+  /// Ce que contient le fichier, par catégorie.
+  final Map<String, int> summary;
+
+  /// Vidéos favorites / aimées : leurs sons peuvent être ajoutés à la place.
+  final List<String> videoLinks;
+}
 
 /// Résultat de l'ajout d'un lien : un titre jouable, ou un lien « à trouver ».
 class LinkAdded {
@@ -57,7 +75,7 @@ class AccountsService extends ChangeNotifier {
   /// Site TikTok avec la session du compte (vue web cachée) ; null si indisponible.
   final TikTokBridge? tiktok;
   final Future<List<int>?> Function(String url) fetchBytes;
-  final Future<void> Function(String url, String dest) downloadFile;
+  final FileDownload downloadFile;
 
   /// Comptes TikTok dont le site n'affiche pas les sons favoris : l'export
   /// des données TikTok est proposé à la place.
@@ -252,29 +270,84 @@ class AccountsService extends ChangeNotifier {
 
   /// Export de tes données TikTok : les sons favoris (« Favorite Sounds »)
   /// deviennent des sons en ligne du compte, nommés d'après leur lien,
-  /// complétés (image, audio) en arrière-plan et à l'écoute.
-  Future<int> importFavoriteSoundsExport(String exportPath, {Account? into}) async {
-    final entries = readSocialExport(exportPath)
-        .where((e) => e.platform == SocialPlatform.tiktok && e.kind == FindKind.sound)
-        .toList()
+  /// complétés (image, audio) en arrière-plan et à l'écoute. Les liens sans
+  /// identifiant (liens courts) sont lus un par un en arrière-plan.
+  Future<int> importFavoriteSoundsExport(String exportPath, {Account? into}) async =>
+      (await importTikTokExport(exportPath, into: into)).sounds;
+
+  /// Comme [importFavoriteSoundsExport], avec le détail de ce qui a été lu.
+  Future<ExportReport> importTikTokExport(String exportPath, {Account? into}) async {
+    final all = readSocialExport(exportPath);
+    final entries = all.where((e) => e.platform == SocialPlatform.tiktok && e.kind == FindKind.sound).toList()
       ..sort((a, b) => (b.date ?? DateTime(0)).compareTo(a.date ?? DateTime(0)));
+    final videos = [
+      for (final e in all)
+        if (e.platform == SocialPlatform.tiktok && (e.kind == FindKind.favorite || e.kind == FindKind.like || e.kind == FindKind.saved)) e.url,
+    ];
     final sounds = <TikTokSound>[];
+    final unnamed = <String>[];
     final seen = <String>{};
     for (final e in entries) {
       final id = soundIdFromUrl(e.url);
-      if (id == null || !seen.add(id)) continue;
+      if (id == null) {
+        unnamed.add(e.url);
+        continue;
+      }
+      if (!seen.add(id)) continue;
       sounds.add(TikTokSound(id: id, title: tiktokSoundTitle(e.url) ?? 'Son original', author: 'TikTok'));
     }
-    if (sounds.isEmpty) return 0;
-    final account = into ?? accounts.where((a) => a.platform == SocialPlatform.tiktok).firstOrNull;
-    final accountId = account?.id ?? library.db.createAccount(SocialPlatform.tiktok, 'TikTok');
-    final ids = await library.addCloudSounds(sounds, accountId: accountId, fetchBytes: fetchBytes);
-    final a = accounts.firstWhere((x) => x.id == accountId);
-    library.syncPlaylist(playlistName(a), ids);
-    library.db.updateAccount(accountId, syncedAt: DateTime.now());
+    final report = ExportReport(sounds: sounds.length + unnamed.length, summary: exportSummary(all), videoLinks: videos);
+    if (report.sounds == 0) return report;
+    final a = _tiktokAccount(into);
+    if (sounds.isNotEmpty) {
+      final ids = await library.addCloudSounds(sounds, accountId: a.id, fetchBytes: fetchBytes);
+      library.syncPlaylist(playlistName(a), [...ids, ...soundsOf(a).map((t) => t.id).where((id) => !ids.contains(id))]);
+    }
+    library.db.updateAccount(a.id, syncedAt: DateTime.now());
+    needsExport.remove(a.id);
     notifyListeners();
-    unawaited(_resolveMissing(a, max: 1000));
-    return ids.length;
+    unawaited(() async {
+      await _addLinksToAccount(a, unnamed);
+      await _resolveMissing(a, max: 1000);
+    }());
+    return report;
+  }
+
+  /// Sons des vidéos favorites ou aimées (quand l'export n'a pas de sons
+  /// favoris) : chaque vidéo est lue en arrière-plan et son son ajouté.
+  Future<void> importVideoSounds(List<String> videoLinks, {Account? into}) => _addLinksToAccount(_tiktokAccount(into), videoLinks);
+
+  Account _tiktokAccount(Account? into) {
+    final existing = into ?? accounts.where((a) => a.platform == SocialPlatform.tiktok).firstOrNull;
+    if (existing != null) return existing;
+    final id = library.db.createAccount(SocialPlatform.tiktok, 'TikTok');
+    return accounts.firstWhere((x) => x.id == id);
+  }
+
+  Future<void> _addLinksToAccount(Account a, List<String> links) async {
+    if (links.isEmpty || tiktok == null) return;
+    syncing.add(a.id);
+    syncProgress[a.id] = 0;
+    notifyListeners();
+    try {
+      for (final (i, url) in links.indexed) {
+        try {
+          final t = await _resolveTikTok(url, accountId: a.id);
+          if (t != null) {
+            final order = [...soundsOf(a).map((x) => x.id).where((id) => id != t.id), t.id];
+            library.syncPlaylist(playlistName(a), order);
+          }
+        } catch (e) {
+          debugPrint('Lien TikTok $url : $e');
+        }
+        syncProgress[a.id] = i + 1;
+        notifyListeners();
+      }
+    } finally {
+      syncing.remove(a.id);
+      syncProgress.remove(a.id);
+      notifyListeners();
+    }
   }
 
   /// Ajoute un son à partir d'un lien TikTok (page de son ou vidéo).
@@ -296,6 +369,90 @@ class AccountsService extends ChangeNotifier {
     library.syncPlaylist(playlistName(a), order);
     notifyListeners();
     return library.byId(ids.first);
+  }
+
+  // ------------------------------------------------- Lecture en ligne
+
+  /// Prépare un son en ligne pour l'écoute : son audio téléchargé dans le
+  /// cache et vérifié (le lecteur ouvre ce fichier, pas le lien TikTok).
+  /// Null si impossible (raison dans [lastError]).
+  Future<String?> prepareCloud(Track t) async {
+    try {
+      return await audioFor(t);
+    } catch (e) {
+      lastError = '« ${t.title} » : ${e is DownloadException ? e.message : e}';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  /// Comme [prepareCloud], mais lève une [DownloadException] avec la raison
+  /// (le lecteur l'affiche). Une seule préparation à la fois par son.
+  Future<String> audioFor(Track t) {
+    final cached = library.cachedCloudFile(t);
+    if (cached != null) return Future.value(cached.path);
+    final base = library.cloudCacheBase(t);
+    if (base == null) return Future.error(DownloadException('Son introuvable'));
+    return _preparing[t.id] ??= () async {
+      try {
+        library.cloudCacheDir.createSync(recursive: true);
+        return await _fetchAudio(t, base);
+      } finally {
+        _preparing.remove(t.id);
+      }
+    }();
+  }
+
+  final _preparing = <int, Future<String>>{};
+
+  /// Récupère l'audio d'un son dans [base] + extension : lien actuel (avec les
+  /// cookies TikTok), puis lien relu sur la page, puis téléchargement depuis
+  /// une page TikTok. Retourne le chemin du fichier.
+  Future<String> _fetchAudio(Track t, String base) async {
+    String? lastFailure;
+    Future<String?> attempt(String? url) async {
+      if (url == null || url.isEmpty) return null;
+      final tmp = '$base.download';
+      try {
+        final headers = tiktok == null ? const <String, String>{} : await tiktok!.requestHeaders(url);
+        await downloadFile(url, tmp, headers: headers);
+        final head = await _readHead(tmp);
+        final dest = '$base${audioExtension(head)}';
+        File(tmp).renameSync(dest);
+        return dest;
+      } catch (e) {
+        lastFailure = '$e';
+        final f = File(tmp);
+        if (f.existsSync()) f.deleteSync();
+        return null;
+      }
+    }
+
+    var path = await attempt(library.cloudOf(t.id)?.url);
+    // Lien absent, expiré ou refusé : relu sur la page du son, puis nouvel essai.
+    if (path == null && await refreshSound(t)) path = await attempt(library.cloudOf(t.id)?.url);
+    // Dernier recours : téléchargé depuis une page TikTok (cookies du site).
+    final url = library.cloudOf(t.id)?.url;
+    if (path == null && tiktok != null && url != null && url.isNotEmpty) {
+      final bytes = await tiktok!.fetchInPage(_sessionOf(library.cloudOf(t.id)?.accountId) ?? '', url);
+      if (bytes != null && isAudioFile(bytes.take(16).toList())) {
+        final f = File('$base${audioExtension(bytes.take(16).toList())}')..writeAsBytesSync(bytes);
+        path = f.path;
+      }
+    }
+    if (path == null) {
+      throw DownloadException(url == null || url.isEmpty ? 'Lien audio introuvable sur TikTok' : 'Son illisible depuis TikTok (${lastFailure ?? 'refusé'})');
+    }
+    return path;
+  }
+
+  static Future<List<int>> _readHead(String path) async {
+    final raf = await File(path).open();
+    try {
+      return await raf.read(16);
+    } finally {
+      await raf.close();
+    }
   }
 
   // ---------------------------------------------------- Sons hors ligne
@@ -359,9 +516,6 @@ class AccountsService extends ChangeNotifier {
   }
 
   Future<void> _downloadSound(Track t) async {
-    var url = library.cloudOf(t.id)?.url;
-    if ((url == null || url.isEmpty) && await refreshSound(t)) url = library.cloudOf(t.id)?.url;
-    if (url == null || url.isEmpty) throw DownloadException('Lien audio introuvable sur TikTok');
     final need = estimateBytes([t]);
     final limit = library.storageLimitBytes;
     if (limit != null && library.libraryUsedBytes + need > limit) {
@@ -370,19 +524,19 @@ class AccountsService extends ChangeNotifier {
     final free = await freeDiskSpace(library.paths.musicDir.path);
     if (free != null && free - need < minDeviceFreeBytes) throw DownloadException('Limite : espace insuffisant sur l\'appareil');
 
-    final ext = url.toLowerCase().contains('.m4a') ? '.m4a' : '.mp3';
+    // Même chemin que l'écoute : copie en cache (vérifiée), puis rangée dans la musique.
+    final base = library.cloudCacheBase(t);
+    if (base == null) throw DownloadException('Son introuvable');
+    library.cloudCacheDir.createSync(recursive: true);
+    final src = library.cachedCloudFile(t)?.path ?? await _fetchAudio(t, base);
     final remote = library.cloudOf(t.id)!.remoteId;
-    final base = _safeName('${t.artist.isNotEmpty ? '${t.artist} - ' : ''}${t.title}');
-    final dest = p.join(library.paths.musicDir.path, '$base [tiktok-$remote]$ext');
+    final name = _safeName('${t.artist.isNotEmpty ? '${t.artist} - ' : ''}${t.title}');
+    final dest = p.join(library.paths.musicDir.path, '$name [tiktok-$remote]${p.extension(src)}');
+    library.paths.musicDir.createSync(recursive: true);
+    File(src).copySync(dest);
     try {
-      await downloadFile(url, dest);
-    } catch (e) {
-      // Lien expiré ou refusé : relu sur la page du son, puis un second essai.
-      if (!await refreshSound(t)) throw DownloadException('Téléchargement refusé par TikTok ($e)');
-      final fresh = library.cloudOf(t.id)?.url;
-      if (fresh == null || fresh.isEmpty) throw DownloadException('Lien audio introuvable sur TikTok');
-      await downloadFile(fresh, dest);
-    }
+      File(src).deleteSync();
+    } catch (_) {}
     library.attachDownloadedFile(t, dest);
     _copyToSyncFolder(dest);
   }

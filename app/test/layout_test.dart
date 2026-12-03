@@ -14,6 +14,7 @@ import 'package:flo/core/tiktok.dart';
 import 'package:flo/platform/window_service.dart';
 import 'package:flo/player/player_controller.dart';
 import 'package:flo/ui/app.dart';
+import 'package:flo/ui/link_actions.dart';
 import 'package:flo/ui/screens/accounts_screen.dart';
 import 'package:flo/ui/screens/add_screen.dart';
 import 'package:flo/ui/screens/detail_screens.dart';
@@ -181,6 +182,19 @@ void main() {
         await tester.pumpAndSettle();
         openNowPlaying(tester.element(find.byType(HomeScreen)));
         await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('Fiche « son ajouté »', (tester) async {
+        tester.view.physicalSize = size * 2;
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(await app(scale));
+        await tester.pumpAndSettle();
+        final cloud = library.allTracks.firstWhere(library.isCloud);
+        showAddedSound(tester.element(find.byType(HomeScreen)), cloud);
+        await tester.pumpAndSettle();
+        expect(find.text('Écouter'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
 

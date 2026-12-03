@@ -115,6 +115,21 @@ class TikTokWeb implements TikTokBridge {
   // ------------------------------------------------------------ Pages
 
   /// Copie des réponses JSON de la page (fetch et XHR) contenant des sons ou un profil.
+  /// Aucun son ni vidéo dans les vues TikTok de FLŌ (la page lancerait
+  /// sinon la vidéo en arrière-plan pendant la lecture des données).
+  static const silence = r'''
+(function () {
+  if (window.__floSilent) return; window.__floSilent = true;
+  try {
+    var mute = function (m) { try { m.muted = true; m.volume = 0; m.pause(); } catch (e) {} };
+    HTMLMediaElement.prototype.play = function () { mute(this); return Promise.resolve(); };
+    document.addEventListener('play', function (e) { if (e.target && e.target.pause) mute(e.target); }, true);
+    document.addEventListener('playing', function (e) { if (e.target && e.target.pause) mute(e.target); }, true);
+    setInterval(function () { document.querySelectorAll('video, audio').forEach(mute); }, 500);
+  } catch (e) {}
+})();
+''';
+
   static const _hook = r'''
 (function () {
   if (window.__floHook) return; window.__floHook = true;
@@ -163,6 +178,7 @@ class TikTokWeb implements TikTokBridge {
             isInspectable: kDebugMode,
           ),
           initialUserScripts: UnmodifiableListView([
+            UserScript(source: silence, injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START),
             UserScript(source: _hook, injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START),
           ]),
           onLoadStop: (_, _) {
@@ -179,6 +195,11 @@ class TikTokWeb implements TikTokBridge {
           if (c == null) throw TikTokException('Vue web TikTok indisponible');
           return await work(_Page(c));
         } finally {
+          // Page vidée avant fermeture : plus aucun son ne peut continuer.
+          try {
+            await view.webViewController?.evaluateJavascript(source: "document.querySelectorAll('video, audio').forEach(function (m) { m.pause(); m.removeAttribute('src'); m.load(); });");
+            await view.webViewController?.loadUrl(urlRequest: URLRequest(url: WebUri('about:blank')));
+          } catch (_) {}
           await view.dispose();
         }
       });
@@ -254,6 +275,42 @@ class TikTokWeb implements TikTokBridge {
         }
         final list = sounds.values.toList();
         return max == null ? list : list.take(max).toList();
+      });
+
+  @override
+  Future<Map<String, String>> requestHeaders(String url) async {
+    try {
+      final cookies = await _cookies.getCookies(url: WebUri(url));
+      final site = await _cookies.getCookies(url: _site);
+      final all = <String, String>{for (final c in [...site, ...cookies]) c.name: '${c.value ?? ''}'};
+      if (all.isEmpty) return const {};
+      return {'Cookie': all.entries.map((e) => '${e.key}=${e.value}').join('; ')};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  @override
+  Future<List<int>?> fetchInPage(String session, String url) => _page(session, 'https://www.tiktok.com/robots.txt', (page) async {
+        // Même origine que le site : les cookies de la session accompagnent la requête.
+        await page.c.evaluateJavascript(source: '''
+          window.__floBytes = null;
+          fetch(${jsonEncode(url)}, { credentials: 'include', referrer: 'https://www.tiktok.com/' })
+            .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+            .then(function (b) {
+              var u = new Uint8Array(b), s = '', i;
+              for (i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+              window.__floBytes = btoa(s);
+            })
+            .catch(function (e) { window.__floBytes = 'ERR:' + e; });''');
+        for (var i = 0; i < 120; i++) {
+          await page.wait(const Duration(milliseconds: 250));
+          final raw = await page.c.evaluateJavascript(source: 'window.__floBytes');
+          if (raw is! String) continue;
+          if (raw.startsWith('ERR:')) return null;
+          return base64Decode(raw);
+        }
+        return null;
       });
 
   @override
