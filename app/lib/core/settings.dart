@@ -115,6 +115,10 @@ class Settings extends ChangeNotifier {
   int get tiktokExportRequestedAt => _prefs.getInt('tiktokExportRequestedAt') ?? 0;
   set tiktokExportRequestedAt(int v) => _set('tiktokExportRequestedAt', v);
 
+  /// Conseils TikTok (connexion, liens, Partager › FLŌ) déjà montrés.
+  bool get tiktokTipsSeen => _prefs.getBool('tiktokTipsSeen') ?? false;
+  set tiktokTipsSeen(bool v) => _set('tiktokTipsSeen', v);
+
   /// Dernier export TikTok importé (ms) : nouvelle demande automatique au plus
   /// une fois par semaine ensuite, pour les nouveaux favoris.
   int get tiktokExportImportedAt => _prefs.getInt('tiktokExportImportedAt') ?? 0;

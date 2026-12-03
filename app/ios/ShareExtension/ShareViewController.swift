@@ -108,27 +108,31 @@ final class ShareViewController: UIViewController {
     finish("Lien copié : ouvre FLŌ et touche « Coller un lien ».", after: 2.6)
   }
 
-  /// Ouvre FLŌ (une extension ne peut pas le faire directement : on passe
-  /// par l'application trouvée dans la chaîne des répondeurs).
+  /// Ouvre FLŌ. Une extension n'a pas le droit d'appeler
+  /// `UIApplication.open` (refusé à la compilation) : on retrouve
+  /// l'application dans la chaîne des répondeurs et on l'appelle par le
+  /// runtime Objective-C.
   private func openApp(_ url: URL, completion: @escaping (Bool) -> Void) {
+    let modern = NSSelectorFromString("openURL:options:completionHandler:")
+    let legacy = NSSelectorFromString("openURL:")
     var responder: UIResponder? = self
     while let current = responder {
       if let application = current as? UIApplication {
-        application.open(url, options: [:]) { opened in
-          DispatchQueue.main.async { completion(opened) }
+        if application.responds(to: modern) {
+          typealias OpenURL = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, (@convention(block) (Bool) -> Void)?) -> Void
+          let open = unsafeBitCast(application.method(for: modern), to: OpenURL.self)
+          let done: @convention(block) (Bool) -> Void = { opened in
+            DispatchQueue.main.async { completion(opened) }
+          }
+          open(application, modern, url as NSURL, NSDictionary(), done)
+          return
         }
-        return
-      }
-      responder = current.next
-    }
-    // Anciennes versions d'iOS.
-    let selector = sel_registerName("openURL:")
-    responder = self
-    while let current = responder {
-      if current.responds(to: selector) {
-        current.perform(selector, with: url)
-        completion(true)
-        return
+        // Anciennes versions d'iOS.
+        if application.responds(to: legacy) {
+          application.perform(legacy, with: url)
+          completion(true)
+          return
+        }
       }
       responder = current.next
     }

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'models.dart';
@@ -20,6 +21,14 @@ class FloDatabase {
   static const schemaVersion = 5;
 
   void dispose() => _db.close();
+
+  /// Copie complète et cohérente de la base dans [path] (sauvegarde), même
+  /// pendant qu'elle est utilisée.
+  void snapshotTo(String path) {
+    final f = File(path);
+    if (f.existsSync()) f.deleteSync();
+    _db.execute('VACUUM INTO ?', [path]);
+  }
 
   void _migrate() {
     _db.execute('PRAGMA foreign_keys = ON;');

@@ -4,7 +4,9 @@ import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/accounts_service.dart';
 import '../../core/library.dart';
+import '../../core/paths.dart';
 import '../../core/settings.dart';
 import '../theme.dart';
 
@@ -17,16 +19,16 @@ class AccountAvatar extends StatelessWidget {
   final double radius;
   final IconData icon;
 
-  static ImageProvider? image(String? avatar) {
+  static ImageProvider? image(String? avatar, FloPaths paths) {
     if (avatar == null || avatar.isEmpty) return null;
     if (avatar.startsWith('http')) return NetworkImage(avatar);
-    final f = File(avatar);
-    return f.existsSync() ? FileImage(f) : null;
+    final f = AccountsService.avatarFileIn(paths, avatar);
+    return f == null ? null : FileImage(f);
   }
 
   @override
   Widget build(BuildContext context) {
-    final img = image(avatar);
+    final img = image(avatar, context.read<Library>().paths);
     return CircleAvatar(
       radius: radius,
       backgroundImage: img,

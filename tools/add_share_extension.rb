@@ -44,8 +44,8 @@ ext.build_configurations.each do |config|
   s['SWIFT_VERSION'] = '5.0'
   s['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
   s['TARGETED_DEVICE_FAMILY'] = '1,2'
-  # L'extension ouvre FLŌ via UIApplication (trouvée dans la chaîne des répondeurs).
-  s['APPLICATION_EXTENSION_API_ONLY'] = 'NO'
+  # Exigé par Xcode pour une extension ; FLŌ est ouvert par le runtime Objective-C.
+  s['APPLICATION_EXTENSION_API_ONLY'] = 'YES'
   s['CODE_SIGN_STYLE'] = 'Automatic'
   s['SKIP_INSTALL'] = 'YES'
   s['LD_RUNPATH_SEARCH_PATHS'] = ['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/accounts_service.dart';
+import '../core/backup.dart';
 import '../core/models.dart';
 import '../core/library.dart';
 import '../core/settings.dart';
@@ -22,6 +23,7 @@ import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'widgets/common.dart';
 import 'widgets/mini_player.dart';
+import 'widgets/tiktok_tips.dart';
 
 /// Structure principale : barre d'onglets (iPhone) ou barre latérale (Windows),
 /// avec un navigateur par onglet pour garder la position de chacun.
@@ -53,7 +55,25 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     // Liens reçus par « Partager › FLŌ » (y compris celui qui a ouvert l'app).
     _links = context.read<IncomingLinks>()..addListener(_onLinks);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _onLinks());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _onLinks();
+      _notices();
+    });
+  }
+
+  /// Messages d'après mise à jour : sauvegarde restaurée, et une fois les
+  /// conseils TikTok (délai de TikTok, liens, Partager › FLŌ).
+  void _notices() {
+    if (!mounted) return;
+    final settings = context.read<Settings>();
+    if (Backup.justRestored) {
+      Backup.justRestored = false;
+      showSnack(context, context.tr('Sauvegarde restaurée : tout est là', 'Backup restored: everything is here'));
+    }
+    if (!settings.tiktokTipsSeen) {
+      settings.tiktokTipsSeen = true;
+      showTikTokTips(context);
+    }
   }
 
   late final IncomingLinks _links;

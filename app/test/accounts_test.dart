@@ -254,7 +254,8 @@ void main() {
       expect(a.name, '@demo');
       expect(a.displayName, 'Démo Officiel');
       expect(a.avatar, isNot(startsWith('http')), reason: 'les liens de photo TikTok expirent');
-      expect(File(a.avatar!).readAsStringSync(), photo);
+      expect(a.avatar, startsWith('avatar-'), reason: 'nom seul : le dossier de l\'app change à chaque mise à jour iPhone');
+      expect(s.avatarFile(a.avatar)!.readAsStringSync(), photo);
     });
 
     test('TikTok : compte connecté avant la 1.7 complété à la synchro', () async {
@@ -271,7 +272,20 @@ void main() {
       await pumpEventQueue(times: 40);
       final b = s2.accounts.single;
       expect(b.displayName, 'Démo');
-      expect(File(b.avatar!).existsSync(), isTrue);
+      expect(s2.avatarFile(b.avatar)!.existsSync(), isTrue);
+    });
+
+    test('TikTok : photo gardée sous un ancien chemin complet (1.7.0) retrouvée après mise à jour', () async {
+      final s = service();
+      final id = library.db.createAccount(SocialPlatform.tiktok, '@demo',
+          avatar: '/var/mobile/Containers/Data/Application/ANCIEN-DOSSIER/Library/Application Support/artwork/avatar-123.jpg',
+          auth: '{"session":"c","uniqueId":"demo","nickname":"Démo"}');
+      File('${library.paths.artworkDir.path}/avatar-123.jpg').writeAsBytesSync([1, 2, 3]);
+      final a = s.accounts.firstWhere((x) => x.id == id);
+      expect(s.avatarFile(a.avatar), isNotNull, reason: 'même nom, nouveau dossier');
+      await s.sync(a);
+      await pumpEventQueue(times: 20);
+      expect(s.accounts.firstWhere((x) => x.id == id).avatar, 'avatar-123.jpg');
     });
 
     test('TikTok : connexion seule → export demandé, puis importé tout seul quand il est prêt', () async {

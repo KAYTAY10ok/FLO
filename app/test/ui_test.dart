@@ -33,8 +33,8 @@ void main() {
   late Settings settings;
   late IncomingLinks links;
 
-  Future<Widget> app({bool onboardingDone = true, int tracks = 6}) async {
-    SharedPreferences.setMockInitialValues({'onboardingDone': onboardingDone, 'language': 'fr', 'autoAnalyze': false});
+  Future<Widget> app({bool onboardingDone = true, bool tipsSeen = true, int tracks = 6}) async {
+    SharedPreferences.setMockInitialValues({'onboardingDone': onboardingDone, 'tiktokTipsSeen': tipsSeen, 'language': 'fr', 'autoAnalyze': false});
     settings = await Settings.load();
     links = IncomingLinks(native: false);
     root = Directory.systemTemp.createTempSync('flo_ui');
@@ -371,12 +371,33 @@ void main() {
     await tester.pumpWidget(await app(onboardingDone: false, tracks: 0));
     await tester.pumpAndSettle();
     expect(find.text('FLŌ'), findsWidgets);
+    expect(find.text('Tu avais déjà FLŌ ? Restaurer tes données'), findsOneWidget, reason: 'nouvelle installation : récupérer ses données');
     await tester.tap(find.text('Commencer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tu avais déjà FLŌ ? Restaurer tes données'), findsNothing, reason: 'seulement sur la première page');
+    await tester.tap(find.text('Suivant'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Suivant'));
     await tester.pumpAndSettle();
+    // Dernière page : sons TikTok (délai de TikTok, liens en attendant).
+    expect(find.text('2. En attendant : ajoute par lien'), findsOneWidget);
+    expect(find.textContaining('TikTok met du temps avant d\'autoriser l\'import'), findsOneWidget);
     await tester.tap(find.text('Terminer'));
     await tester.pumpAndSettle();
     expect(find.text('Bienvenue dans FLŌ'), findsOneWidget);
+    expect(settings.tiktokTipsSeen, isTrue, reason: 'pas de fiche en plus après l\'introduction');
+    expect(find.text('Tes sons TikTok dans FLŌ'), findsNothing);
+  });
+
+  testWidgets('Après la mise à jour : conseils TikTok montrés une seule fois', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app(tipsSeen: false));
+    await tester.pumpAndSettle();
+    expect(find.text('Tes sons TikTok dans FLŌ'), findsOneWidget);
+    expect(find.text('1. Connecte ton compte TikTok'), findsOneWidget);
+    expect(settings.tiktokTipsSeen, isTrue);
+    await tester.tap(find.text('Compris'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tes sons TikTok dans FLŌ'), findsNothing);
   });
 }

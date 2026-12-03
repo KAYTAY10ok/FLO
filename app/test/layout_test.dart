@@ -60,6 +60,7 @@ void main() {
   Future<Widget> app(double textScale) async {
     SharedPreferences.setMockInitialValues({
       'onboardingDone': true,
+      'tiktokTipsSeen': true,
       'language': 'fr',
       'autoAnalyze': false,
       'textScale': textScale,

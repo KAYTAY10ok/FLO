@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import 'analysis/analysis_service.dart';
 import 'core/accounts_service.dart';
+import 'core/backup.dart';
 import 'core/database.dart';
 import 'core/downloader.dart';
 import 'core/library.dart';
@@ -33,6 +34,13 @@ Future<void> main() async {
   await WindowService.instance.init();
 
   final paths = await FloPaths.init();
+  // Sauvegarde choisie avant le redémarrage (changement d'installation) :
+  // restaurée avant d'ouvrir la bibliothèque et les réglages.
+  try {
+    await Backup(paths).applyPending();
+  } catch (e) {
+    debugPrint('Restauration : $e');
+  }
   final settings = await Settings.load();
   final db = FloDatabase.open(paths.databasePath);
   final library = Library(db, paths, settings);

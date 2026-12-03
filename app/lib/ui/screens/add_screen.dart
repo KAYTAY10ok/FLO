@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +18,7 @@ import '../link_actions.dart';
 import '../navigation.dart';
 import '../widgets/common.dart';
 import '../widgets/sources_panel.dart';
+import '../widgets/tiktok_tips.dart';
 import 'accounts_screen.dart';
 import 'smart_import_screen.dart';
 import 'tiktok_export_screen.dart';
@@ -351,8 +354,11 @@ class _ExportCard extends StatelessWidget {
         ),
       DataExportState.requested || DataExportState.pending => (
           context.tr('Sons favoris demandés à TikTok', 'Favorite sounds requested from TikTok'),
-          context.tr('TikTok prépare tes données (quelques minutes à quelques jours) : FLŌ vérifie tout seul et les importe dès qu\'elles sont prêtes.',
-              'TikTok is preparing your data (minutes to days): FLŌ checks on its own and imports them once ready.'),
+          context.tr(
+              'TikTok met du temps avant d\'autoriser l\'import (quelques heures à quelques jours) : FLŌ vérifie tout seul et importe tes sons dès qu\'ils sont prêts. En attendant, ajoute tes sons par lien'
+                  '${Platform.isIOS ? ' ou avec TikTok › Partager › FLŌ' : ''}.',
+              'TikTok takes a while before allowing the import (a few hours to a few days): FLŌ checks on its own and imports your sounds once ready. Meanwhile, add sounds by link'
+                  '${Platform.isIOS ? ' or with TikTok › Share › FLŌ' : ''}.'),
         ),
       DataExportState.needsUser => (
           context.tr('Ton export TikTok est prêt', 'Your TikTok export is ready'),
@@ -422,6 +428,11 @@ class _ExportCard extends StatelessWidget {
                   icon: const Icon(Icons.link_rounded),
                   label: Text(context.tr('Ajouter un son par lien', 'Add a sound by link')),
                 ),
+              TextButton.icon(
+                onPressed: () => showTikTokTips(context),
+                icon: const Icon(Icons.help_outline_rounded),
+                label: Text(context.tr('Comment faire ?', 'How does it work?')),
+              ),
             ]),
           ]),
         ),
