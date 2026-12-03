@@ -50,7 +50,11 @@ final class ShareViewController: UIViewController {
     let lock = NSLock()
     let group = DispatchGroup()
     for item in items {
-      if let text = item.attributedContentText?.string, !text.isEmpty { parts.append(text) }
+      if let text = item.attributedContentText?.string, !text.isEmpty {
+        lock.lock()
+        parts.append(text)
+        lock.unlock()
+      }
       for provider in item.attachments ?? [] {
         for type in ["public.url", "public.plain-text"] where provider.hasItemConformingToTypeIdentifier(type) {
           group.enter()
