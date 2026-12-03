@@ -113,12 +113,18 @@ void main() {
     expect(p.isDark, isTrue);
   });
 
-  test('Filtres audio', () {
-    expect(AudioFilters.build(eq: EqPreset.flat, normalize: false, limiter: false), '');
-    final f = AudioFilters.build(eq: EqPreset.bass, normalize: true, limiter: true);
+  test('Filtres audio : seulement l\'égaliseur (présent partout) ; protection par le volume', () {
+    expect(AudioFilters.build(eq: EqPreset.flat), '');
+    final f = AudioFilters.build(eq: EqPreset.bass);
     expect(f, contains('equalizer=f=60'));
-    expect(f, contains('dynaudnorm'));
-    expect(f, contains('alimiter'));
+    // Filtres absents des bibliothèques audio Windows / iPhone : jamais demandés.
+    expect(f, isNot(contains('dynaudnorm')));
+    expect(f, isNot(contains('alimiter')));
+    // Basses +6 dB : volume réduit d'autant (≈ 0,5) quand la protection est active.
+    expect(AudioFilters.headroom(eq: EqPreset.bass, limiter: true), closeTo(0.501, 0.001));
+    expect(AudioFilters.headroom(eq: EqPreset.bass, limiter: false), 1);
+    expect(AudioFilters.headroom(eq: EqPreset.night, limiter: true), closeTo(0.891, 0.001), reason: 'gain max +1 dB');
+    expect(AudioFilters.headroom(eq: EqPreset.flat, limiter: true), 1);
   });
 
   group('Base de données', () {

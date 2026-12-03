@@ -199,8 +199,8 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     subtitle: Text(
                       context.tr(
-                        'Égalise le volume perçu entre les titres',
-                        'Evens out loudness between tracks',
+                        'Égalise le volume entre les titres (ReplayGain des fichiers)',
+                        'Evens out loudness between tracks (files’ ReplayGain)',
                       ),
                     ),
                     value: s.normalize,
@@ -209,8 +209,14 @@ class SettingsScreen extends StatelessWidget {
                   SwitchListTile(
                     title: Text(
                       context.tr(
-                        'Limiteur anti-saturation',
-                        'Anti-clipping limiter',
+                        'Protection anti-saturation',
+                        'Anti-clipping protection',
+                      ),
+                    ),
+                    subtitle: Text(
+                      context.tr(
+                        'Baisse le volume quand l\'égaliseur ajoute du gain',
+                        'Lowers the volume when the equalizer adds gain',
                       ),
                     ),
                     value: s.limiter,

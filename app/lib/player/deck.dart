@@ -23,6 +23,9 @@ abstract class Deck {
   /// Vitesse de lecture (1 = normale), avec correction de hauteur (mode DJ).
   Future<void> setRate(double rate);
 
+  /// Normalisation du volume (ReplayGain des fichiers, sans filtre).
+  Future<void> setNormalize(bool on);
+
   Duration get position;
   Duration get duration;
   bool get playing;
@@ -36,15 +39,67 @@ abstract class Deck {
 }
 
 class MediaKitDeck implements Deck {
-  MediaKitDeck() : _player = Player(configuration: const PlayerConfiguration(title: 'FLŌ', logLevel: MPVLogLevel.error));
+  MediaKitDeck() : _player = Player(configuration: const PlayerConfiguration(title: 'FLŌ', logLevel: MPVLogLevel.error)) {
+    // Effet refusé par la bibliothèque audio (« Audio filter initialized
+    // failed ») : effets retirés, titre relancé au même endroit. Le reste
+    // de l'app ne voit pas cette erreur.
+    _player.stream.error.listen((e) {
+      if (_isFilterError(e)) {
+        unawaited(_recoverFromFilters());
+      } else {
+        _errors.add(e);
+      }
+    });
+  }
 
   final Player _player;
   String _filters = '';
+  String? _path;
+  final _errors = StreamController<String>.broadcast();
+
+  /// Effets audio refusés sur cet appareil : plus aucun n'est appliqué.
+  static bool filtersUnsupported = false;
+
+  static bool _isFilterError(String e) {
+    final m = e.toLowerCase();
+    return m.contains('audio filter') || m.contains('af ') || m.contains('lavfi') || m.contains('filter chain');
+  }
+
+  bool _recovering = false;
+  Future<void> _recoverFromFilters() async {
+    if (_recovering) return;
+    _recovering = true;
+    try {
+      filtersUnsupported = true;
+      _filters = '';
+      final platform = _player.platform;
+      if (platform is NativePlayer) {
+        try {
+          await platform.setProperty('af', '');
+        } catch (_) {}
+      }
+      final path = _path;
+      if (path == null) return;
+      final at = _player.state.position;
+      final wasPlaying = _player.state.playing;
+      await _open(path, play: false);
+      if (at > Duration.zero) await _player.seek(at);
+      if (wasPlaying) await _player.play();
+    } finally {
+      _recovering = false;
+    }
+  }
 
   bool _audioOnly = false;
 
   @override
   Future<void> open(String path, {bool play = false}) async {
+    _path = path;
+    await _open(path, play: play);
+    if (_filters.isNotEmpty && !filtersUnsupported) await setFilters(_filters);
+  }
+
+  Future<void> _open(String path, {bool play = false}) async {
     // Son seul : une vidéo (son TikTok tiré d'une vidéo) est lue sans image.
     final platform = _player.platform;
     if (!_audioOnly && platform is NativePlayer) {
@@ -59,7 +114,6 @@ class MediaKitDeck implements Deck {
       Media(path, httpHeaders: remote ? const {'Referer': 'https://www.tiktok.com/', 'User-Agent': desktopUserAgent} : null),
       play: play,
     );
-    if (_filters.isNotEmpty) await setFilters(_filters);
   }
 
   @override
@@ -74,7 +128,19 @@ class MediaKitDeck implements Deck {
   Future<void> setVolume(double volume) => _player.setVolume((volume.clamp(0.0, 1.0)) * 100);
 
   @override
+  Future<void> setNormalize(bool on) async {
+    final platform = _player.platform;
+    if (platform is NativePlayer) {
+      try {
+        await platform.setProperty('replaygain', on ? 'track' : 'no');
+        await platform.setProperty('replaygain-clip', 'no');
+      } catch (_) {}
+    }
+  }
+
+  @override
   Future<void> setFilters(String filters) async {
+    if (filtersUnsupported) return;
     _filters = filters;
     final platform = _player.platform;
     if (platform is NativePlayer) {
@@ -102,8 +168,11 @@ class MediaKitDeck implements Deck {
   @override
   Stream<bool> get completedStream => _player.stream.completed;
   @override
-  Stream<String> get errorStream => _player.stream.error;
+  Stream<String> get errorStream => _errors.stream;
 
   @override
-  Future<void> dispose() => _player.dispose();
+  Future<void> dispose() async {
+    await _errors.close();
+    await _player.dispose();
+  }
 }
