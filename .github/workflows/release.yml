@@ -2,7 +2,9 @@ name: Release
 
 # Publier une release vX.Y.Z sur GitHub (avec une nouvelle étiquette) construit
 # Windows et iOS, puis attache les fichiers à la release.
-# Sur les branches claude/**, seules les compilations tournent (vérification).
+# Les compilations Windows et iPhone ne tournent plus à chaque envoi de code
+# (les minutes macOS comptent 10 fois) : seulement pour une release, ou à la
+# main (« Run workflow » sans étiquette) pour vérifier une branche.
 # « Run workflow » (manuel) reconstruit une release existante, par exemple
 # quand GitHub n'a pas trouvé de Mac libre, sur un Mac Intel si besoin.
 # Appelé aussi par « Release automatique » (auto-release.yml) après une fusion.
@@ -36,10 +38,6 @@ on:
         type: choice
         options: [macos-15-intel, macos-latest]
         default: macos-15-intel
-  push:
-    branches: ['claude/**']
-    # Seulement si le code de l'app change.
-    paths: ['app/**']
 
 concurrency:
   group: release-${{ github.ref }}
