@@ -12,6 +12,7 @@ import 'http_util.dart' as http;
 import 'library.dart';
 import 'link_preview.dart';
 import 'models.dart';
+import 'paths.dart';
 import 'settings.dart';
 import 'smart_import.dart';
 import 'social_export.dart';
@@ -172,11 +173,17 @@ class AccountsService extends ChangeNotifier {
   final _profileChecked = <int>{};
   Future<void> _refreshTikTokProfile(Account a, String session, TikTokProfile who) async {
     final bridge = tiktok;
-    final local = a.avatar != null && !a.avatar!.startsWith('http') && File(a.avatar!).existsSync();
+    final kept = avatarFile(a.avatar);
+    final local = kept != null;
+    // Photo gardée sous un ancien chemin complet (1.7.0) : nom seul, le
+    // dossier de l'app changeant à chaque mise à jour sur iPhone.
+    if (kept != null && a.avatar != p.basename(kept.path) && p.isWithin(library.paths.artworkDir.path, kept.path)) {
+      library.db.updateAccount(a.id, avatar: p.basename(kept.path));
+    }
     if (bridge == null || (local && who.nickname.isNotEmpty) || !_profileChecked.add(a.id)) return;
     try {
       final pub = await bridge.publicProfile(session, who.uniqueId);
-      final avatar = await _cacheAvatar(local ? a.avatar : (pub?.avatar ?? a.avatar));
+      final avatar = local ? p.basename(kept.path) : await _cacheAvatar(pub?.avatar ?? a.avatar);
       final merged = TikTokProfile(
         uniqueId: who.uniqueId,
         nickname: who.nickname.isNotEmpty ? who.nickname : (pub?.nickname ?? ''),
@@ -191,18 +198,34 @@ class AccountsService extends ChangeNotifier {
     }
   }
 
+  /// Photo de profil gardée par FLŌ : nom de fichier dans le dossier des
+  /// pochettes (le chemin complet change à chaque mise à jour sur iPhone).
   Future<String?> _cacheAvatar(String? url) async {
     if (url == null || !url.startsWith('http')) return url;
     try {
       final bytes = await fetchBytes(url);
       if (bytes == null || bytes.length < 100) return url;
       final dir = library.paths.artworkDir..createSync(recursive: true);
-      final f = File(p.join(dir.path, 'avatar-${sha1.convert(bytes)}.jpg'));
+      final name = 'avatar-${sha1.convert(bytes)}.jpg';
+      final f = File(p.join(dir.path, name));
       if (!f.existsSync()) f.writeAsBytesSync(bytes);
-      return f.path;
+      return name;
     } catch (_) {
       return url;
     }
+  }
+
+  /// Fichier de la photo de profil [avatar] (nom gardé, ou ancien chemin
+  /// complet), s'il existe ; null pour un lien ou une photo absente.
+  File? avatarFile(String? avatar) => avatarFileIn(library.paths, avatar);
+
+  static File? avatarFileIn(FloPaths paths, String? avatar) {
+    if (avatar == null || avatar.isEmpty || avatar.startsWith('http')) return null;
+    for (final path in [paths.artworkFile(p.basename(avatar))!, avatar]) {
+      final f = File(path);
+      if (p.isAbsolute(path) && f.existsSync()) return f;
+    }
+    return null;
   }
 
   // ------------------------------------- Export TikTok, sans rien faire
@@ -281,8 +304,15 @@ class AccountsService extends ChangeNotifier {
     try {
       final (path, state) = await bridge.downloadDataExport(session, p.join(library.paths.support.path, 'exports'));
       if (path == null) {
-        exportState[a.id] = state ?? DataExportState.pending;
+        final waiting = state ?? DataExportState.pending;
+        exportState[a.id] = waiting;
         notifyListeners();
+        // TikTok ne garde le fichier que quelques jours (~4) : toujours rien
+        // après 5 jours, il a pu expirer sans être récupéré → nouvelle demande
+        // (sans effet si TikTok le prépare encore).
+        if (waiting == DataExportState.pending && DateTime.now().difference(requested) > const Duration(days: 5)) {
+          await requestExport(a);
+        }
         return 0;
       }
       final report = await importTikTokExport(path, into: a);

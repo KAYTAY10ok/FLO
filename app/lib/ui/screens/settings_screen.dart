@@ -12,10 +12,12 @@ import '../../core/library.dart';
 import '../../core/settings.dart';
 import '../../core/smart_import.dart';
 import '../../core/storage.dart';
+import '../../core/version.dart';
 import '../../platform/window_service.dart';
 import '../../player/audio_filters.dart';
 import '../../player/crossfade.dart';
 import '../i18n.dart';
+import '../backup_actions.dart';
 import '../import_actions.dart';
 import '../navigation.dart';
 import '../widgets/common.dart';
@@ -505,6 +507,19 @@ class SettingsScreen extends StatelessWidget {
                 title: context.tr('Sauvegarde', 'Backup'),
                 children: [
                   ListTile(
+                    leading: const Icon(Icons.cloud_upload_rounded),
+                    title: Text(
+                      context.tr('Sauvegarde complète', 'Full backup'),
+                    ),
+                    subtitle: Text(
+                      context.tr(
+                        'Tout FLŌ dans un fichier (musique, sons TikTok, comptes, réglages) : pour changer d\'installation ou d\'appareil sans rien perdre',
+                        'All of FLŌ in one file (music, TikTok sounds, accounts, settings): to switch install or device without losing anything',
+                      ),
+                    ),
+                    onTap: () => createFullBackup(context),
+                  ),
+                  ListTile(
                     leading: const Icon(Icons.upload_file_rounded),
                     title: Text(
                       context.tr('Exporter la bibliothèque', 'Export library'),
@@ -525,7 +540,10 @@ class SettingsScreen extends StatelessWidget {
                         'Restore a backup',
                       ),
                     ),
-                    onTap: () => _import(context, library),
+                    subtitle: Text(
+                      context.tr('Complète (.flo) ou bibliothèque (.json)', 'Full (.flo) or library (.json)'),
+                    ),
+                    onTap: () => restoreBackupFlow(context),
                   ),
                 ],
               ),
@@ -555,7 +573,7 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   ListTile(
                     leading: const Icon(Icons.info_outline_rounded),
-                    title: const Text('FLŌ'),
+                    title: const Text('FLŌ $floVersion'),
                     subtitle: Text(
                       context.tr(
                         'Toute ta musique. Sans frontières. Sans interruption.',
@@ -565,7 +583,7 @@ class SettingsScreen extends StatelessWidget {
                     onTap: () => showLicensePage(
                       context: context,
                       applicationName: 'FLŌ',
-                      applicationVersion: '0.1.0',
+                      applicationVersion: floVersion,
                     ),
                   ),
                 ],
@@ -612,30 +630,6 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _import(BuildContext context, Library library) async {
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['json'],
-    );
-    final path = files.firstOrNull?.path;
-    if (path == null) return;
-    try {
-      final n = await library.importJson(await File(path).readAsString());
-      if (context.mounted) {
-        showSnack(
-          context,
-          context.tr('$n titre(s) restauré(s)', '$n track(s) restored'),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        showSnack(
-          context,
-          context.tr('Sauvegarde invalide : $e', 'Invalid backup: $e'),
-        );
-      }
-    }
-  }
 }
 
 class _Section extends StatelessWidget {

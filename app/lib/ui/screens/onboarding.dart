@@ -8,6 +8,8 @@ import '../i18n.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/sources_panel.dart';
+import '../widgets/tiktok_tips.dart';
+import '../backup_actions.dart';
 import 'settings_screen.dart';
 
 /// Premier lancement (E0) : bienvenue, thème, musique. Tout peut être passé.
@@ -21,8 +23,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final _pages = PageController();
   int _page = 0;
 
+  static const _count = 4;
+
   void _next() {
-    if (_page < 2) {
+    if (_page < _count - 1) {
       _pages.nextPage(duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
     } else {
       _finish();
@@ -30,7 +34,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   void _finish() {
-    context.read<Settings>().onboardingDone = true;
+    context.read<Settings>()
+      ..onboardingDone = true
+      ..tiktokTipsSeen = true;
     if (Navigator.canPop(context)) Navigator.pop(context);
   }
 
@@ -84,13 +90,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             'Your Music folder, your TikTok and Instagram favorites, or your files (drag and drop works too). No FLŌ account needed.'),
                     child: const SourcesPanel(),
                   ),
+                  _Step(
+                    icon: Icons.music_note_rounded,
+                    title: context.tr('Tes sons TikTok', 'Your TikTok sounds'),
+                    body: context.tr('Trois façons de les avoir dans FLŌ, avec leur nom et leur image.',
+                        'Three ways to get them in FLŌ, with name and image.'),
+                    child: const TikTokTips(light: true),
+                  ),
                 ],
               ),
             ),
             Padding(
               padding: const EdgeInsets.all(24),
               child: Row(children: [
-                for (var i = 0; i < 3; i++)
+                for (var i = 0; i < _count; i++)
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 250),
                     margin: const EdgeInsets.only(right: 6),
@@ -102,7 +115,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 FilledButton(
                   onPressed: _next,
                   style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16)),
-                  child: Text(_page == 0 ? context.tr('Commencer', 'Get started') : (_page == 2 ? context.tr('Terminer', 'Done') : context.tr('Suivant', 'Next'))),
+                  child: Text(_page == 0 ? context.tr('Commencer', 'Get started') : (_page == _count - 1 ? context.tr('Terminer', 'Done') : context.tr('Suivant', 'Next'))),
                 ),
               ]),
             ),
@@ -122,6 +135,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             const SizedBox(height: 28),
             Text(context.tr('Toute ta musique.\nSans frontières.\nSans interruption.', 'All your music.\nNo borders.\nNo interruptions.'),
                 textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700, height: 1.3)),
+            const SizedBox(height: 28),
+            // Nouvelle installation (SideStore, nouvel iPhone) : tout retrouver.
+            TextButton.icon(
+              onPressed: () => restoreBackupFlow(context),
+              icon: const Icon(Icons.restore_rounded, color: Colors.white70),
+              label: Text(context.tr('Tu avais déjà FLŌ ? Restaurer tes données', 'Had FLŌ before? Restore your data'),
+                  textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+            ),
           ]),
         ),
       );

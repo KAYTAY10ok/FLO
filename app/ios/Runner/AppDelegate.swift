@@ -18,6 +18,56 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "FloSystemPlugin") {
       FloSystemPlugin.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "FloLinksPlugin") {
+      FloLinksPlugin.register(with: registrar)
+    }
+  }
+}
+
+/// Liens « flo://add?text=… » ouverts par l'extension de partage (TikTok ›
+/// Partager › FLŌ). Gardés ici jusqu'à ce que FLŌ les lise (canal
+/// « flo/links », méthode « take ») : rien n'est perdu quand le lien ouvre
+/// l'app, même si son démarrage prend quelques secondes.
+final class FloLinksPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate {
+  private static var pending: [String] = []
+  private var channel: FlutterMethodChannel?
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let instance = FloLinksPlugin()
+    let channel = FlutterMethodChannel(name: "flo/links", binaryMessenger: registrar.messenger())
+    instance.channel = channel
+    registrar.addMethodCallDelegate(instance, channel: channel)
+    registrar.addSceneDelegate(instance)
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "take":
+      result(FloLinksPlugin.pending)
+      FloLinksPlugin.pending.removeAll()
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func receive(_ urls: [URL]) -> Bool {
+    let ours = urls.filter { $0.scheme?.lowercased() == "flo" }
+    guard !ours.isEmpty else { return false }
+    FloLinksPlugin.pending.append(contentsOf: ours.map { $0.absoluteString })
+    channel?.invokeMethod("available", arguments: nil)
+    return true
+  }
+
+  // App lancée par le lien.
+  @objc(scene:willConnectToSession:options:)
+  func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions?) -> Bool {
+    return receive(connectionOptions?.urlContexts.map { $0.url } ?? [])
+  }
+
+  // App déjà ouverte (ou en arrière-plan).
+  @objc(scene:openURLContexts:)
+  func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) -> Bool {
+    return receive(URLContexts.map { $0.url })
   }
 }
 

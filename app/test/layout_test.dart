@@ -11,6 +11,7 @@ import 'package:flo/core/paths.dart';
 import 'package:flo/core/settings.dart';
 import 'package:flo/core/smart_import.dart';
 import 'package:flo/core/tiktok.dart';
+import 'package:flo/platform/incoming_links.dart';
 import 'package:flo/platform/window_service.dart';
 import 'package:flo/player/player_controller.dart';
 import 'package:flo/ui/app.dart';
@@ -54,15 +55,18 @@ void main() {
   late Library library;
   late PlayerController player;
   late Settings settings;
+  late IncomingLinks links;
 
   Future<Widget> app(double textScale) async {
     SharedPreferences.setMockInitialValues({
       'onboardingDone': true,
+      'tiktokTipsSeen': true,
       'language': 'fr',
       'autoAnalyze': false,
       'textScale': textScale,
     });
     settings = await Settings.load();
+    links = IncomingLinks(native: false);
     root = Directory.systemTemp.createTempSync('flo_layout');
     final db = FloDatabase.inMemory();
     for (var i = 1; i <= 12; i++) {
@@ -101,6 +105,7 @@ void main() {
       ChangeNotifierProvider.value(value: player),
       ChangeNotifierProvider.value(value: adaptive),
       ChangeNotifierProvider.value(value: WindowService.instance),
+      ChangeNotifierProvider.value(value: links),
       ChangeNotifierProvider.value(value: AnalysisService(library, settings, decoder: (_, _) async => null)),
       ChangeNotifierProvider.value(value: accounts),
     ], child: const FloApp());

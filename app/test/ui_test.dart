@@ -8,6 +8,7 @@ import 'package:flo/core/paths.dart';
 import 'package:flo/core/settings.dart';
 import 'package:flo/core/smart_import.dart';
 import 'package:flo/core/tiktok.dart';
+import 'package:flo/platform/incoming_links.dart';
 import 'package:flo/platform/window_service.dart';
 import 'package:flo/player/player_controller.dart';
 import 'package:flo/ui/app.dart';
@@ -30,10 +31,12 @@ void main() {
   late Library library;
   late PlayerController player;
   late Settings settings;
+  late IncomingLinks links;
 
-  Future<Widget> app({bool onboardingDone = true, int tracks = 6}) async {
-    SharedPreferences.setMockInitialValues({'onboardingDone': onboardingDone, 'language': 'fr', 'autoAnalyze': false});
+  Future<Widget> app({bool onboardingDone = true, bool tipsSeen = true, int tracks = 6}) async {
+    SharedPreferences.setMockInitialValues({'onboardingDone': onboardingDone, 'tiktokTipsSeen': tipsSeen, 'language': 'fr', 'autoAnalyze': false});
     settings = await Settings.load();
+    links = IncomingLinks(native: false);
     root = Directory.systemTemp.createTempSync('flo_ui');
     final db = FloDatabase.inMemory();
     for (var i = 1; i <= tracks; i++) {
@@ -58,6 +61,7 @@ void main() {
       ChangeNotifierProvider.value(value: player),
       ChangeNotifierProvider.value(value: adaptive),
       ChangeNotifierProvider.value(value: WindowService.instance),
+      ChangeNotifierProvider.value(value: links),
       ChangeNotifierProvider.value(value: AnalysisService(library, settings, decoder: (_, _) async => null)),
       ChangeNotifierProvider.value(value: AccountsService(library: library, settings: settings)),
     ], child: const FloApp());
@@ -306,6 +310,28 @@ void main() {
     expect(find.text('Ajouter un compte'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+  testWidgets('Partager › FLŌ : le lien reçu est ajouté tout seul', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    final widget = await app();
+    // Comme dans main() : à l'écoute avant runApp, donc avant le navigateur.
+    links.start();
+    addTearDown(links.dispose);
+    await tester.pumpWidget(widget);
+    await tester.pumpAndSettle();
+    // Partage depuis une autre app : texte + lien, comme TikTok l'envoie.
+    const shared = 'Regarde ça https://www.youtube.com/watch?v=abcdefghijk';
+    final message = const JSONMethodCodec().encodeMethodCall(
+        MethodCall('pushRouteInformation', {'location': 'flo://add?text=${Uri.encodeQueryComponent(shared)}'}));
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage('flutter/navigation', message, (_) {});
+    await tester.pumpAndSettle();
+    expect(library.finds.map((f) => f.url), contains('https://www.youtube.com/watch?v=abcdefghijk'));
+    expect(find.text('Lien ajouté à « À trouver »'), findsOneWidget);
+    expect(links.pending, isEmpty);
+    // Le même partage reçu en double (canal natif + lien profond) : ajouté une fois.
+    links.receive('flo://add?text=${Uri.encodeQueryComponent(shared)}');
+    expect(links.pending, isEmpty);
+  });
+
   testWidgets('iPhone : sons favoris TikTok, écoute en ligne et curseur hors ligne', (tester) async {
     await setSize(tester, const Size(390, 844));
     await tester.pumpWidget(await app());
@@ -345,12 +371,33 @@ void main() {
     await tester.pumpWidget(await app(onboardingDone: false, tracks: 0));
     await tester.pumpAndSettle();
     expect(find.text('FLŌ'), findsWidgets);
+    expect(find.text('Tu avais déjà FLŌ ? Restaurer tes données'), findsOneWidget, reason: 'nouvelle installation : récupérer ses données');
     await tester.tap(find.text('Commencer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tu avais déjà FLŌ ? Restaurer tes données'), findsNothing, reason: 'seulement sur la première page');
+    await tester.tap(find.text('Suivant'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Suivant'));
     await tester.pumpAndSettle();
+    // Dernière page : sons TikTok (délai de TikTok, liens en attendant).
+    expect(find.text('2. En attendant : ajoute par lien'), findsOneWidget);
+    expect(find.textContaining('TikTok met du temps avant d\'autoriser l\'import'), findsOneWidget);
     await tester.tap(find.text('Terminer'));
     await tester.pumpAndSettle();
     expect(find.text('Bienvenue dans FLŌ'), findsOneWidget);
+    expect(settings.tiktokTipsSeen, isTrue, reason: 'pas de fiche en plus après l\'introduction');
+    expect(find.text('Tes sons TikTok dans FLŌ'), findsNothing);
+  });
+
+  testWidgets('Après la mise à jour : conseils TikTok montrés une seule fois', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app(tipsSeen: false));
+    await tester.pumpAndSettle();
+    expect(find.text('Tes sons TikTok dans FLŌ'), findsOneWidget);
+    expect(find.text('1. Connecte ton compte TikTok'), findsOneWidget);
+    expect(settings.tiktokTipsSeen, isTrue);
+    await tester.tap(find.text('Compris'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tes sons TikTok dans FLŌ'), findsNothing);
   });
 }

@@ -6,13 +6,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/accounts_service.dart';
+import '../core/backup.dart';
 import '../core/models.dart';
 import '../core/library.dart';
 import '../core/settings.dart';
+import '../platform/incoming_links.dart';
 import '../platform/window_service.dart';
 import '../player/player_controller.dart';
 import 'i18n.dart';
 import 'import_actions.dart';
+import 'link_actions.dart';
 import 'theme.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
@@ -20,6 +23,7 @@ import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'widgets/common.dart';
 import 'widgets/mini_player.dart';
+import 'widgets/tiktok_tips.dart';
 
 /// Structure principale : barre d'onglets (iPhone) ou barre latérale (Windows),
 /// avec un navigateur par onglet pour garder la position de chacun.
@@ -49,6 +53,46 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     context.read<PlayerController>().addListener(_onPlayer);
     context.read<AccountsService>().addListener(_onAccounts);
     WidgetsBinding.instance.addObserver(this);
+    // Liens reçus par « Partager › FLŌ » (y compris celui qui a ouvert l'app).
+    _links = context.read<IncomingLinks>()..addListener(_onLinks);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _onLinks();
+      _notices();
+    });
+  }
+
+  /// Messages d'après mise à jour : sauvegarde restaurée, et une fois les
+  /// conseils TikTok (délai de TikTok, liens, Partager › FLŌ).
+  void _notices() {
+    if (!mounted) return;
+    final settings = context.read<Settings>();
+    if (Backup.justRestored) {
+      Backup.justRestored = false;
+      showSnack(context, context.tr('Sauvegarde restaurée : tout est là', 'Backup restored: everything is here'));
+    }
+    if (!settings.tiktokTipsSeen) {
+      settings.tiktokTipsSeen = true;
+      showTikTokTips(context);
+    }
+  }
+
+  late final IncomingLinks _links;
+  bool _addingLinks = false;
+
+  /// Lien partagé depuis TikTok (ou ailleurs) : ajouté comme un lien collé.
+  Future<void> _onLinks() async {
+    if (_addingLinks || !mounted) return;
+    _addingLinks = true;
+    try {
+      while (mounted && _links.pending.isNotEmpty) {
+        for (final text in _links.take()) {
+          if (!mounted) break;
+          await addLinksText(context, text);
+        }
+      }
+    } finally {
+      _addingLinks = false;
+    }
   }
 
   /// Au retour dans l'app (iPhone) : fichiers reçus via « Ouvrir avec FLŌ » ou
@@ -71,6 +115,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _links.removeListener(_onLinks);
     WidgetsBinding.instance.removeObserver(this);
     _searchFocus.dispose();
     super.dispose();

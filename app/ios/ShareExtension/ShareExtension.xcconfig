@@ -1,0 +1,2 @@
+// Version de l'extension = version de FLŌ (FLUTTER_BUILD_NAME / NUMBER).
+#include "../Flutter/Generated.xcconfig"
