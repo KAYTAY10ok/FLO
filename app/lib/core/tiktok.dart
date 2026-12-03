@@ -216,9 +216,10 @@ String? _url(Object? v) {
 }
 
 /// Identifiant d'un son dans un lien `tiktok.com/music/nom-123456`.
-/// Accepte aussi les liens de partage `tiktokv.com/share/music/123.html`.
+/// Accepte aussi les liens de partage `tiktokv.com/share/music/123.html`
+/// et ceux de l'export TikTok `m.tiktok.com/h5/share/music/123.html`.
 String? soundIdFromUrl(String url) =>
-    RegExp(r'tiktokv?\.com/(?:share/)?music/[^?#]*?-?(\d{6,})').firstMatch(url)?.group(1);
+    RegExp(r'tiktokv?\.com/(?:[^?#\s]*/)?music/[^/?#\s]*?-?(\d{6,})').firstMatch(url)?.group(1);
 
 /// Erreur de synchronisation TikTok (session expirée, page introuvable…).
 class TikTokException implements Exception {
@@ -250,6 +251,16 @@ abstract class TikTokBridge {
 
   /// Télécharge [url] depuis une page TikTok ouverte (dernier recours) ; null si impossible.
   Future<List<int>?> fetchInPage(String session, String url) async => null;
+
+  /// Détails de plusieurs sons (nom, auteur, image, audio) d'après leurs
+  /// identifiants ; [found] est appelé pour chaque son lu. Par défaut, une
+  /// page par son ; la vue web en lit plusieurs par page.
+  Future<void> soundsByIds(String session, List<String> ids, void Function(TikTokSound sound) found) async {
+    for (final id in ids) {
+      final s = await soundFromLink(session, 'https://www.tiktok.com/music/son-$id');
+      if (s != null) found(s.id == id ? s : TikTokSound(id: id, title: s.title, author: s.author, album: s.album, duration: s.duration, playUrl: s.playUrl, cover: s.cover, original: s.original));
+    }
+  }
 }
 
 /// Vrai si la liste de cookies contient une session TikTok connectée.

@@ -152,6 +152,9 @@ void main() {
       expect(soundOfPage(music, url: 'https://www.tiktok.com/music/Nuit-Bleue-7234567890123')!.title, 'Nuit Bleue');
       expect(soundOfPage({'x': 1}, url: 'https://www.tiktok.com/@x/video/1'), isNull);
       expect(soundIdFromUrl('https://www.tiktokv.com/share/music/7234567890123.html'), '7234567890123');
+      // Format de l'export TikTok (« Favorite Sounds »).
+      expect(soundIdFromUrl('https://m.tiktok.com/h5/share/music/7000000000000000001.html'), '7000000000000000001');
+      expect(soundIdFromUrl('https://www.tiktok.com/@x/video/7000000000000000001'), isNull);
     });
 
     test('vidéo dont la musique n\'a pas de lien audio : le son de la vidéo sert de source', () {

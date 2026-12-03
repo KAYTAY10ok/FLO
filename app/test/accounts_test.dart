@@ -378,7 +378,7 @@ void main() {
     });
 
     test('téléchargement refusé (lien expiré) : lien relu puis second essai réussi', () async {
-      tiktok.sounds = [const TikTokSound(id: '7000000003', title: 'Expiré', playUrl: 'https://sf/casse.mp3', duration: Duration(seconds: 20))];
+      tiktok.sounds = [const TikTokSound(id: '7000000003', title: 'Expiré', author: 'x', playUrl: 'https://sf/casse.mp3', cover: 'https://p/x.jpeg', duration: Duration(seconds: 20))];
       final s = service();
       final a = await s.connectTikTok('c');
       await pumpEventQueue(times: 20);
@@ -472,6 +472,55 @@ void main() {
       final before = s.soundsOf(a).length;
       await s.importVideoSounds(r2.videoLinks, into: a);
       expect(s.soundsOf(a).length, greaterThan(before));
+    });
+
+    test('export au format réel (h5/share/music, des milliers de sons) : import rapide, limite, détails progressifs', () async {
+      final s = service();
+      final export = File('${root.path}/user_data_tiktok.json')
+        ..writeAsStringSync(jsonEncode({
+          'Likes and Favorites': {
+            'Favorite Effects': {
+              'FavoriteEffectsList': [
+                {'Date': '2026-11-01 10:00:00', 'EffectLink': 'https://m.tiktok.com/share/stickers/detail/123456.html'},
+              ],
+            },
+            'Favorite Sounds': {
+              'FavoriteSoundList': [
+                for (var i = 0; i < 3000; i++)
+                  {'Date': '2026-11-${(i % 28 + 1).toString().padLeft(2, '0')} 10:00:${(i % 60).toString().padLeft(2, '0')}', 'Link': 'https://m.tiktok.com/h5/share/music/${7000000000000000000 + i}.html'},
+              ],
+            },
+            'Favorite Videos': {
+              'App': 1,
+              'FavoriteVideoList': [
+                {'Date': '2026-11-01 10:00:00', 'Link': 'https://www.tiktokv.com/share/video/7100000000000000001/'},
+              ],
+            },
+          },
+        }));
+      final preview = s.previewTikTokExport(export.path);
+      expect(preview.sounds, 3000);
+      expect(preview.summary['TikTok · sons favoris'], 3000);
+      final sw = Stopwatch()..start();
+      final r = await s.importTikTokExport(export.path, limit: 1000);
+      expect(r.sounds, 1000);
+      expect(sw.elapsed, lessThan(const Duration(seconds: 10)));
+      final a = s.accounts.single;
+      final sounds = s.soundsOf(a);
+      expect(sounds.length, 1000);
+      expect(sounds.first.title, 'Son TikTok', reason: 'pas de nom dans ces liens');
+      expect(library.needsDetails(sounds.first), isTrue);
+      // Détails des premiers sons lus en arrière-plan (plusieurs par page).
+      await pumpEventQueue(times: 300);
+      final after = s.soundsOf(a);
+      expect(after.first.title, startsWith('Lien partagé'));
+      expect(after.first.artist, 'ami');
+      expect(library.needsDetails(after.first), isFalse);
+      expect(library.needsDetails(after.last), isTrue, reason: 'les autres : à l\'affichage');
+      // Un son affiché est demandé en priorité.
+      s.wantDetails([after.last], first: true);
+      await pumpEventQueue(times: 100);
+      expect(library.needsDetails(library.byId(after.last.id)!), isFalse);
     });
 
     test('TikTok : session expirée, erreur claire', () async {

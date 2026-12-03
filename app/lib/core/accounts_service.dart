@@ -192,12 +192,72 @@ class AccountsService extends ChangeNotifier {
     }
   }
 
-  /// Après une synchronisation : liens audio manquants relus en arrière-plan.
+  /// Après une synchronisation ou un import : détails des premiers sons
+  /// incomplets demandés en arrière-plan (les autres, à l'affichage).
   Future<void> _resolveMissing(Account a, {int max = 60}) async {
-    final todo = soundsOf(a).where((t) => library.isCloud(t) && library.playable(t).isEmpty).take(max).toList();
-    for (final t in todo) {
-      await refreshSound(t);
-      notifyListeners();
+    wantDetails(soundsOf(a).where(library.needsDetails).take(max));
+  }
+
+  // ------------------------------------------ Détails progressifs des sons
+
+  final _detailQueue = <int>[];
+  final _detailQueued = <int>{};
+  final _detailSettled = <int>{};
+  bool _detailWorking = false;
+
+  /// Nombre de sons en attente de leurs détails (nom, image, audio).
+  int get detailsPending => _detailQueue.length;
+
+  /// Demande les détails de sons incomplets (venus d'un export). [first] :
+  /// en tête de file (sons affichés à l'écran, à lire en premier).
+  void wantDetails(Iterable<Track> tracks, {bool first = false}) {
+    if (tiktok == null) return;
+    var added = false;
+    for (final t in tracks) {
+      if (_detailSettled.contains(t.id) || !library.needsDetails(t)) continue;
+      if (first) {
+        _detailQueue.remove(t.id);
+        _detailQueue.insert(0, t.id);
+        _detailQueued.add(t.id);
+        added = true;
+      } else if (_detailQueued.add(t.id)) {
+        _detailQueue.add(t.id);
+        added = true;
+      }
+    }
+    if (added) unawaited(_processDetails());
+  }
+
+  Future<void> _processDetails() async {
+    if (_detailWorking) return;
+    _detailWorking = true;
+    try {
+      while (_detailQueue.isNotEmpty) {
+        final batch = _detailQueue.take(12).toList();
+        _detailQueue.removeRange(0, batch.length);
+        final byRemote = <String, int>{};
+        for (final id in batch) {
+          final c = library.cloudOf(id);
+          if (c != null) byRemote[c.remoteId] = id;
+        }
+        final pending = <Future<void>>[];
+        try {
+          await tiktok!.soundsByIds(_sessionOf(library.cloudOf(batch.first)?.accountId) ?? '', byRemote.keys.toList(), (s) {
+            final id = byRemote[s.id];
+            if (id != null) pending.add(library.completeCloudSound(id, s, fetchBytes: fetchBytes));
+          });
+          await Future.wait(pending);
+        } catch (e) {
+          debugPrint('Détails des sons TikTok : $e');
+        }
+        for (final id in batch) {
+          _detailQueued.remove(id);
+          _detailSettled.add(id); // lu (ou introuvable) : pas redemandé à chaque affichage
+        }
+        notifyListeners();
+      }
+    } finally {
+      _detailWorking = false;
     }
   }
 
@@ -276,7 +336,21 @@ class AccountsService extends ChangeNotifier {
       (await importTikTokExport(exportPath, into: into)).sounds;
 
   /// Comme [importFavoriteSoundsExport], avec le détail de ce qui a été lu.
-  Future<ExportReport> importTikTokExport(String exportPath, {Account? into}) async {
+  /// Ce que contient l'export, sans rien importer (nombre de sons favoris…).
+  ExportReport previewTikTokExport(String exportPath) {
+    final all = readSocialExport(exportPath);
+    final sounds = all.where((e) => e.platform == SocialPlatform.tiktok && e.kind == FindKind.sound).length;
+    return ExportReport(
+      sounds: sounds,
+      summary: exportSummary(all),
+      videoLinks: [
+        for (final e in all)
+          if (e.platform == SocialPlatform.tiktok && (e.kind == FindKind.favorite || e.kind == FindKind.like || e.kind == FindKind.saved)) e.url,
+      ],
+    );
+  }
+
+  Future<ExportReport> importTikTokExport(String exportPath, {Account? into, int? limit}) async {
     final all = readSocialExport(exportPath);
     final entries = all.where((e) => e.platform == SocialPlatform.tiktok && e.kind == FindKind.sound).toList()
       ..sort((a, b) => (b.date ?? DateTime(0)).compareTo(a.date ?? DateTime(0)));
@@ -287,14 +361,15 @@ class AccountsService extends ChangeNotifier {
     final sounds = <TikTokSound>[];
     final unnamed = <String>[];
     final seen = <String>{};
-    for (final e in entries) {
+    for (final e in limit == null ? entries : entries.take(limit)) {
       final id = soundIdFromUrl(e.url);
       if (id == null) {
         unnamed.add(e.url);
         continue;
       }
       if (!seen.add(id)) continue;
-      sounds.add(TikTokSound(id: id, title: tiktokSoundTitle(e.url) ?? 'Son original', author: 'TikTok'));
+      // Nom lu dans le lien s'il y en a un ; sinon complété plus tard.
+      sounds.add(TikTokSound(id: id, title: tiktokSoundTitle(e.url) ?? 'Son TikTok', author: 'TikTok'));
     }
     final report = ExportReport(sounds: sounds.length + unnamed.length, summary: exportSummary(all), videoLinks: videos);
     if (report.sounds == 0) return report;
@@ -306,10 +381,9 @@ class AccountsService extends ChangeNotifier {
     library.db.updateAccount(a.id, syncedAt: DateTime.now());
     needsExport.remove(a.id);
     notifyListeners();
-    unawaited(() async {
-      await _addLinksToAccount(a, unnamed);
-      await _resolveMissing(a, max: 1000);
-    }());
+    // Les plus récents d'abord ; les autres au fil de l'affichage et de l'écoute.
+    unawaited(_resolveMissing(a, max: 60));
+    unawaited(_addLinksToAccount(a, unnamed));
     return report;
   }
 

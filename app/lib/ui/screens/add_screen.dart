@@ -395,7 +395,46 @@ Future<void> importTikTokExportFile(BuildContext context, String path, {Account?
   final service = context.read<AccountsService>();
   ExportReport report;
   try {
-    report = await service.importTikTokExport(path, into: into);
+    final preview = service.previewTikTokExport(path);
+    int? limit;
+    if (preview.sounds > 0) {
+      // Beaucoup de sons : combien en ajouter, les plus récents d'abord.
+      final total = preview.sounds;
+      var pick = total;
+      final ok = await showDialog<int>(
+        context: context,
+        builder: (d) => StatefulBuilder(
+          builder: (d, setState) => AlertDialog(
+            title: Text(context.tr('$total son(s) favori(s) trouvé(s)', '$total favorite sound(s) found')),
+            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(context.tr('Combien en ajouter, les plus récents d\'abord ?', 'How many to add, most recent first?')),
+              const SizedBox(height: 10),
+              Wrap(spacing: 8, runSpacing: 6, children: [
+                for (final n in [for (final m in const [100, 500, 1000, 5000]) if (m < total) m, total])
+                  ChoiceChip(
+                    label: Text(n == total ? context.tr('Tous ($n)', 'All ($n)') : '$n'),
+                    selected: pick == n,
+                    onSelected: (_) => setState(() => pick = n),
+                  ),
+              ]),
+              const SizedBox(height: 10),
+              Text(
+                context.tr('Les noms et images arrivent au fil de l\'affichage ; un son se prépare en quelques secondes quand tu l\'écoutes.',
+                    'Names and images arrive as you scroll; a sound gets ready in a few seconds when you play it.'),
+                style: Theme.of(d).textTheme.bodySmall,
+              ),
+            ]),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(d), child: Text(context.tr('Annuler', 'Cancel'))),
+              FilledButton(onPressed: () => Navigator.pop(d, pick), child: Text(context.tr('Ajouter', 'Add'))),
+            ],
+          ),
+        ),
+      );
+      if (ok == null || !context.mounted) return;
+      limit = ok >= total ? null : ok;
+    }
+    report = await service.importTikTokExport(path, into: into, limit: limit);
   } catch (e) {
     if (context.mounted) showSnack(context, context.tr('Fichier illisible : $e', 'Unreadable file: $e'));
     return;
@@ -461,6 +500,11 @@ class _SoundCard extends StatelessWidget {
     final t = Theme.of(context);
     final library = context.read<Library>();
     final service = context.watch<AccountsService>();
+    final incomplete = library.needsDetails(s);
+    if (incomplete) {
+      // Son venu de l'export : nom, image et audio demandés dès qu'il s'affiche.
+      WidgetsBinding.instance.addPostFrameCallback((_) => service.wantDetails([s], first: true));
+    }
     final state = service.cloudDownloads[s.id];
     final playing = context.select<PlayerController, bool>((p) => p.current?.id == s.id);
     final cloud = library.isCloud(s);
@@ -497,7 +541,8 @@ class _SoundCard extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-        Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+        Text(incomplete && s.artist == 'TikTok' ? context.tr('Chargement…', 'Loading…') : s.artist,
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
       ]),
     );
   }

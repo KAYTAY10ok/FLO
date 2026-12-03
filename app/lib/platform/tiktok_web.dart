@@ -314,6 +314,60 @@ class TikTokWeb implements TikTokBridge {
       });
 
   @override
+  Future<void> soundsByIds(String session, List<String> ids, void Function(TikTokSound sound) found) async {
+    if (ids.isEmpty) return;
+    await _page(session, 'https://www.tiktok.com/music/son-${ids.first}', (page) async {
+      final left = ids.toSet();
+      void take(TikTokSound s) {
+        if (left.remove(s.id)) found(s);
+      }
+
+      // 1. Le premier son : données de sa page.
+      for (var i = 0; i < 8 && left.contains(ids.first); i++) {
+        await page.wait(const Duration(milliseconds: 700));
+        final s = soundOfPage(await page.universalData(), url: 'https://www.tiktok.com/music/son-${ids.first}');
+        if (s != null && s.id == ids.first) take(s);
+      }
+      // 2. Les suivants : demandés par la page elle-même (comme quand on ouvre
+      //    un son sur le site), quatre à la fois, sans recharger la page.
+      final rest = ids.where(left.contains).toList();
+      for (var i = 0; i < rest.length; i += 4) {
+        final batch = rest.skip(i).take(4).toList();
+        await page.c.evaluateJavascript(source: '''
+          window.__floBatch = null;
+          Promise.all(${jsonEncode(batch)}.map(function (id) {
+            return fetch('/api/music/detail/?musicId=' + id + '&language=fr', { credentials: 'include' })
+              .then(function (r) { return r.text(); }).catch(function () { return ''; });
+          })).then(function (all) { window.__floBatch = JSON.stringify(all); });''');
+        for (var k = 0; k < 40; k++) {
+          await page.wait(const Duration(milliseconds: 250));
+          final raw = await page.c.evaluateJavascript(source: 'window.__floBatch');
+          if (raw is! String) continue;
+          for (final text in (jsonDecode(raw) as List).cast<String>()) {
+            try {
+              for (final s in extractSounds(jsonDecode(text))) {
+                take(s);
+              }
+            } catch (_) {}
+          }
+          break;
+        }
+        await page.wait(const Duration(milliseconds: 300));
+      }
+      // 3. Ceux que la page n'a pas pu donner : leur propre page (plus lent).
+      for (final id in ids.where(left.contains).take(6).toList()) {
+        final url = 'https://www.tiktok.com/music/son-$id';
+        await page.c.loadUrl(urlRequest: URLRequest(url: WebUri(url)));
+        for (var i = 0; i < 8 && left.contains(id); i++) {
+          await page.wait(const Duration(milliseconds: 700));
+          final s = soundOfPage(await page.universalData(), url: url);
+          if (s != null && s.id == id) take(s);
+        }
+      }
+    });
+  }
+
+  @override
   Future<TikTokSound?> soundFromLink(String session, String url) => _page(session, url, (page) async {
         // Lien court (vm.tiktok.com) : la page suit la redirection ; on attend
         // les données de la vidéo ou du son, quelques secondes au plus.

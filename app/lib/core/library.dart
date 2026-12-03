@@ -519,22 +519,36 @@ class Library extends ChangeNotifier {
   /// Retourne les identifiants des titres, dans l'ordre.
   Future<List<int>> addCloudSounds(List<TikTokSound> sounds, {int? accountId, Future<List<int>?> Function(String url)? fetchBytes}) async {
     final ids = <int>[];
-    for (final (i, s) in sounds.indexed) {
-      var id = db.cloudTrackId('tiktok', s.id);
-      id ??= db.insertTrack(
-        path: '${cloudPrefix}tiktok:${s.id}',
-        title: s.title,
-        artist: s.author,
-        album: s.album.isNotEmpty ? s.album : 'TikTok',
-        genre: 'TikTok',
-        durationMs: s.duration.inMilliseconds,
-        format: 'en ligne',
-        addedAt: DateTime.now().subtract(Duration(seconds: i)),
-      );
-      db.upsertCloud(id, platform: 'tiktok', remoteId: s.id, url: s.playUrl, pageUrl: s.pageUrl, accountId: accountId, position: i);
-      ids.add(id);
-      final existing = db.trackById(id);
-      if (existing?.artwork == null && s.cover != null && fetchBytes != null) {
+    // 1. Tous les sons d'un coup (une transaction : des milliers en quelques secondes).
+    final now = DateTime.now();
+    db.raw.execute('BEGIN');
+    try {
+      for (final (i, s) in sounds.indexed) {
+        var id = db.cloudTrackId('tiktok', s.id);
+        id ??= db.insertTrack(
+          path: '${cloudPrefix}tiktok:${s.id}',
+          title: s.title,
+          artist: s.author,
+          album: s.album.isNotEmpty ? s.album : 'TikTok',
+          genre: 'TikTok',
+          durationMs: s.duration.inMilliseconds,
+          format: 'en ligne',
+          addedAt: now.subtract(Duration(seconds: i)),
+        );
+        db.upsertCloud(id, platform: 'tiktok', remoteId: s.id, url: s.playUrl, pageUrl: s.pageUrl, accountId: accountId, position: i);
+        ids.add(id);
+      }
+      db.raw.execute('COMMIT');
+    } catch (_) {
+      db.raw.execute('ROLLBACK');
+      rethrow;
+    }
+    // 2. Images (seulement pour les sons qui en ont une et n'en avaient pas).
+    if (fetchBytes != null) {
+      for (final (i, s) in sounds.indexed) {
+        if (s.cover == null) continue;
+        final id = ids[i];
+        if (db.trackById(id)?.artwork != null) continue;
         try {
           final bytes = await fetchBytes(s.cover!);
           if (bytes != null && bytes.isNotEmpty) {
@@ -550,6 +564,13 @@ class Library extends ChangeNotifier {
     }
     reload();
     return ids;
+  }
+
+  /// Son en ligne encore incomplet (venu d'un export : ni nom, ni image, ni audio).
+  bool needsDetails(Track t) {
+    if (!isCloud(t)) return false;
+    final c = _cloud[t.id];
+    return t.artwork == null || t.artist == 'TikTok' || c?.url == null || c!.url!.isEmpty;
   }
 
   /// Complète un son en ligne relu sur sa page : lien audio, et nom, auteur,
@@ -577,7 +598,10 @@ class Library extends ChangeNotifier {
         }
       } catch (_) {}
     }
-    reload();
+    // Mise à jour ciblée (pas de rechargement des milliers d'autres sons).
+    final fresh = db.trackById(id);
+    _cloud[id] = CloudSource(trackId: id, platform: c.platform, remoteId: c.remoteId, url: s.playUrl ?? c.url, pageUrl: c.pageUrl, accountId: c.accountId, position: c.position);
+    if (fresh != null) _replace(fresh);
   }
 
   /// Retire les sons en ligne (non téléchargés) qui ne sont plus en favori.
