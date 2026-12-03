@@ -76,13 +76,13 @@ void main() {
 
     test('profil connecté depuis la page (__UNIVERSAL_DATA_FOR_REHYDRATION__)', () {
       const html = '<html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">'
-          '{"__DEFAULT_SCOPE__":{"webapp.app-context":{"user":{"uniqueId":"gab","nickName":"Gab","avatarUri":["https://p16/gab.jpeg"],"secUid":"MS4"}}}}'
+          '{"__DEFAULT_SCOPE__":{"webapp.app-context":{"user":{"uniqueId":"demo","nickName":"Demo","avatarUri":["https://p16/demo.jpeg"],"secUid":"MS4"}}}}'
           '</script></html>';
       final p = parseProfile(universalData(html))!;
-      expect(p.uniqueId, 'gab');
-      expect(p.displayName, 'Gab');
-      expect(p.avatar, 'https://p16/gab.jpeg');
-      expect(p.profileUrl, 'https://www.tiktok.com/@gab');
+      expect(p.uniqueId, 'demo');
+      expect(p.displayName, 'Demo');
+      expect(p.avatar, 'https://p16/demo.jpeg');
+      expect(p.profileUrl, 'https://www.tiktok.com/@demo');
       expect(parseProfile(universalData('<html></html>')), isNull, reason: 'pas connecté');
     });
 
@@ -103,16 +103,16 @@ void main() {
     });
 
     test('profil : lien /@pseudo et infos du compte (passport)', () {
-      expect(profileIdFromUrl('https://www.tiktok.com/@gab.music_2?lang=fr'), 'gab.music_2');
+      expect(profileIdFromUrl('https://www.tiktok.com/@demo.music_2?lang=fr'), 'demo.music_2');
       expect(profileIdFromUrl('/@lina'), 'lina');
       expect(profileIdFromUrl('https://www.tiktok.com/foryou'), isNull);
       final acct = parsePassportAccount({
-        'data': {'username': 'gab', 'screen_name': 'Gab', 'avatar_url': 'https://p16/gab.jpeg', 'sec_user_id': 'MS4'},
+        'data': {'username': 'demo', 'screen_name': 'Demo', 'avatar_url': 'https://p16/demo.jpeg', 'sec_user_id': 'MS4'},
         'message': 'success',
       })!;
-      expect(acct.uniqueId, 'gab');
-      expect(acct.nickname, 'Gab');
-      expect(acct.avatar, 'https://p16/gab.jpeg');
+      expect(acct.uniqueId, 'demo');
+      expect(acct.nickname, 'Demo');
+      expect(acct.avatar, 'https://p16/demo.jpeg');
       expect(parsePassportAccount({'data': {'error_code': 1}, 'message': 'error'}), isNull, reason: 'pas connecté');
     });
 

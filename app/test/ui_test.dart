@@ -270,7 +270,7 @@ void main() {
   testWidgets('iPhone : icône Compte et onglet Ajouter avec les favoris', (tester) async {
     await setSize(tester, const Size(390, 844));
     await tester.pumpWidget(await app());
-    final id = library.db.createAccount(SocialPlatform.tiktok, 'gab');
+    final id = library.db.createAccount(SocialPlatform.tiktok, 'demo');
     library.addFinds([
       FindEntry(url: 'https://www.tiktok.com/music/Lune-7000000000000000001', kind: FindKind.sound, accountId: id),
       FindEntry(url: 'https://www.youtube.com/watch?v=abcdefghijk', kind: FindKind.like, title: 'Sora - Ambre', accountId: id),
@@ -278,9 +278,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Comptes').first);
     await tester.pumpAndSettle();
-    expect(find.text('gab'), findsOneWidget);
+    expect(find.text('demo'), findsOneWidget);
     expect(find.text('Ajouter un compte'), findsOneWidget);
-    await tester.tap(find.text('gab'));
+    await tester.tap(find.text('demo'));
     await tester.pumpAndSettle();
     expect(find.text('Tes favoris (2)'), findsOneWidget);
     expect(find.text('Lune'), findsOneWidget);
@@ -290,7 +290,7 @@ void main() {
   testWidgets('iPhone : sons favoris TikTok, écoute en ligne et curseur hors ligne', (tester) async {
     await setSize(tester, const Size(390, 844));
     await tester.pumpWidget(await app());
-    final id = library.db.createAccount(SocialPlatform.tiktok, '@gab', auth: '{"session":"[]","uniqueId":"gab"}');
+    final id = library.db.createAccount(SocialPlatform.tiktok, '@demo', auth: '{"session":"[]","uniqueId":"demo"}');
     await tester.runAsync(() => library.addCloudSounds([
           for (var i = 0; i < 3; i++)
             TikTokSound(id: '800$i', title: 'Son favori $i', author: 'auteur$i', duration: const Duration(seconds: 40), playUrl: 'https://sf/son$i.mp3'),
@@ -298,9 +298,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Comptes').first);
     await tester.pumpAndSettle();
-    expect(find.text('@gab'), findsOneWidget);
+    expect(find.text('@demo'), findsOneWidget);
     expect(find.textContaining('3 son(s) favori(s)'), findsOneWidget);
-    await tester.tap(find.text('@gab'));
+    await tester.tap(find.text('@demo'));
     await tester.pumpAndSettle();
     expect(find.text('Sons favoris'), findsOneWidget);
     expect(find.text('Son favori 0'), findsOneWidget);
