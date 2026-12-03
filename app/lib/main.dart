@@ -86,5 +86,10 @@ Future<void> main() async {
   unawaited(accounts.syncAll().whenComplete(() async {
     await accounts.fetchMissingPreviews();
     await accounts.resolveTikTokFinds();
+    // Export TikTok téléchargé depuis la dernière ouverture (ordinateur) : importé.
+    await accounts.scanForTikTokExport();
+    // Export demandé à TikTok à la connexion : récupéré et importé dès qu'il est prêt.
+    await accounts.checkExport();
   }));
+  Timer.periodic(const Duration(minutes: 30), (_) => accounts.checkExport());
 }

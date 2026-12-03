@@ -11,11 +11,13 @@ import 'package:flo/core/tiktok.dart';
 import 'package:flo/platform/window_service.dart';
 import 'package:flo/player/player_controller.dart';
 import 'package:flo/ui/app.dart';
+import 'package:flo/ui/screens/accounts_screen.dart';
 import 'package:flo/ui/screens/library_screen.dart';
 import 'package:flo/ui/screens/smart_editor.dart';
 import 'package:flo/ui/screens/track_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flo/ui/theme.dart';
+import 'package:flo/ui/widgets/backdrop.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -286,6 +288,23 @@ void main() {
     expect(find.text('Lune'), findsOneWidget);
     expect(find.text('Sora - Ambre'), findsOneWidget);
   });
+
+  testWidgets('iPhone (iOS) : une page ouverte a son propre fond opaque', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Comptes').first);
+    await tester.pumpAndSettle();
+    // Fond propre à la page (entre elle et son Navigator) : l'accueil
+    // n'apparaît plus en dessous.
+    var ownBackdrop = false;
+    tester.element(find.byType(AccountsScreen)).visitAncestorElements((e) {
+      if (e.widget is Backdrop) ownBackdrop = true;
+      return e.widget is! Navigator;
+    });
+    expect(ownBackdrop, isTrue);
+    expect(find.text('Ajouter un compte'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('iPhone : sons favoris TikTok, écoute en ligne et curseur hors ligne', (tester) async {
     await setSize(tester, const Size(390, 844));

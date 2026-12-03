@@ -10,6 +10,7 @@ import '../../analysis/analysis_service.dart';
 import '../../core/accounts_service.dart';
 import '../../core/library.dart';
 import '../../core/settings.dart';
+import '../../core/smart_import.dart';
 import '../../core/storage.dart';
 import '../../platform/window_service.dart';
 import '../../player/audio_filters.dart';
@@ -875,6 +876,28 @@ class _AccountsSection extends StatelessWidget {
           title: Text(context.tr('Connexion YouTube (identifiant Google)', 'YouTube sign-in (Google client ID)')),
           subtitle: Text(GoogleSignIn.configured(s) ? context.tr('Configurée', 'Configured') : context.tr('À configurer une fois', 'Set up once')),
           onTap: () => showYouTubeSetup(context),
+        ),
+        // Sons TikTok gardés hors ligne automatiquement (iPhone et PC).
+        ListTile(
+          leading: const Icon(Icons.download_for_offline_outlined),
+          title: Text(context.tr('Sons TikTok hors ligne', 'TikTok sounds offline')),
+          subtitle: Text(context.tr('Les plus récents, téléchargés tout seuls après chaque import ou actualisation',
+              'The most recent, downloaded on their own after each import or refresh')),
+          trailing: DropdownButton<int>(
+            value: const [0, 25, 50, 100, 200].contains(s.tiktokOffline) ? s.tiktokOffline : 50,
+            underline: const SizedBox(),
+            items: [
+              for (final n in const [0, 25, 50, 100, 200])
+                DropdownMenuItem(value: n, child: Text(n == 0 ? context.tr('Aucun', 'None') : '$n')),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              s.tiktokOffline = v;
+              for (final a in service.accounts.where((a) => a.platform == SocialPlatform.tiktok)) {
+                service.autoOffline(a);
+              }
+            },
+          ),
         ),
         if (service.canDownload) ...[
           SwitchListTile(

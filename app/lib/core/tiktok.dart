@@ -118,6 +118,27 @@ TikTokProfile? parseProfile(Object? data) {
   return found;
 }
 
+/// Profil public d'une page `tiktok.com/@pseudo` (photo grand format, nom affiché).
+TikTokProfile? parsePublicProfile(Object? data) {
+  if (data is! Map) return null;
+  final scope = data['__DEFAULT_SCOPE__'] is Map ? data['__DEFAULT_SCOPE__'] as Map : data;
+  final detail = scope['webapp.user-detail'];
+  if (detail is! Map || detail['userInfo'] is! Map) return null;
+  final u = (detail['userInfo'] as Map)['user'];
+  if (u is! Map) return null;
+  final id = _str(u['uniqueId']);
+  if (id == null || id.isEmpty) return null;
+  return TikTokProfile(
+    uniqueId: id,
+    nickname: _str(u['nickname']) ?? _str(u['nickName']) ?? '',
+    avatar: _url(u['avatarLarger']) ?? _url(u['avatarMedium']) ?? _url(u['avatarThumb']),
+    secUid: _str(u['secUid']),
+  );
+}
+
+/// Où en est l'export des données demandé à TikTok.
+enum DataExportState { requested, pending, needsUser, unsupported, failed }
+
 /// Tous les sons trouvés dans une réponse TikTok (liste de favoris, page de
 /// son…), dans l'ordre, sans doublon. Accepte les formats web et mobile.
 ///
@@ -251,6 +272,18 @@ abstract class TikTokBridge {
 
   /// Télécharge [url] depuis une page TikTok ouverte (dernier recours) ; null si impossible.
   Future<List<int>?> fetchInPage(String session, String url) async => null;
+
+  /// Profil public (photo, nom affiché) d'un compte.
+  Future<TikTokProfile?> publicProfile(String session, String uniqueId) async => null;
+
+  /// Demande à TikTok l'export des données (JSON), comme depuis la page
+  /// « Télécharger tes données ».
+  Future<DataExportState> requestDataExport(String session) async => DataExportState.unsupported;
+
+  /// Récupère l'export s'il est prêt : chemin du fichier dans [destDir], ou
+  /// null s'il n'est pas encore prêt. [DataExportState.needsUser] si TikTok
+  /// demande une vérification (mot de passe) : à faire dans la page visible.
+  Future<(String?, DataExportState?)> downloadDataExport(String session, String destDir) async => (null, DataExportState.unsupported);
 
   /// Détails de plusieurs sons (nom, auteur, image, audio) d'après leurs
   /// identifiants ; [found] est appelé pour chaque son lu. Par défaut, une

@@ -9,6 +9,7 @@ import '../../core/library.dart';
 import '../../core/models.dart';
 import '../../core/smart_import.dart';
 import '../../core/storage.dart';
+import '../../core/tiktok.dart' show DataExportState;
 import '../../player/player_controller.dart';
 import '../i18n.dart';
 import '../link_actions.dart';
@@ -17,6 +18,7 @@ import '../widgets/common.dart';
 import '../widgets/sources_panel.dart';
 import 'accounts_screen.dart';
 import 'smart_import_screen.dart';
+import 'tiktok_export_screen.dart';
 import '../theme.dart';
 
 /// Onglet « Ajouter » : tes favoris des comptes connectés, avec nom et image,
@@ -138,19 +140,17 @@ class AddScreen extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 16, 4),
           child: Row(children: [
-            CircleAvatar(
-              radius: 18,
-              backgroundImage: a.avatar == null ? null : NetworkImage(a.avatar!),
-              child: a.avatar == null ? const Icon(Icons.music_video_rounded, size: 18) : null,
-            ),
+            AccountAvatar(avatar: a.avatar, radius: 18, icon: Icons.music_video_rounded),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(context.tr('Sons favoris', 'Favorite sounds'), style: t.textTheme.titleLarge),
                 Text(
                   syncing
-                      ? context.tr('${a.name} · récupération… ${service.syncProgress[a.id] ?? 0}', '${a.name} · fetching… ${service.syncProgress[a.id] ?? 0}')
-                      : context.tr('${a.name} · ${sounds.length} son(s) · $offline hors ligne', '${a.name} · ${sounds.length} sound(s) · $offline offline'),
+                      ? context.tr('${a.displayName} · récupération… ${service.syncProgress[a.id] ?? 0}', '${a.displayName} · fetching… ${service.syncProgress[a.id] ?? 0}')
+                      : context.tr('${a.displayName} · ${sounds.length} son(s) · $offline hors ligne', '${a.displayName} · ${sounds.length} sound(s) · $offline offline'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
                 ),
               ]),
@@ -194,7 +194,8 @@ class AddScreen extends StatelessWidget {
             ]),
           ),
         ),
-      if (service.needsExport.contains(a.id) && !syncing)
+      // Carte de l'export : sans son encore, ou pendant une demande en cours.
+      if (service.needsExport.contains(a.id) && !syncing && (sounds.isEmpty || service.exportStateOf(a) != null || service.exportBusy))
         SliverToBoxAdapter(child: _ExportCard(account: a, hasSounds: sounds.isNotEmpty))
       else if (sounds.isEmpty && !syncing)
         SliverToBoxAdapter(
@@ -339,40 +340,88 @@ class _ExportCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final service = context.watch<AccountsService>();
+    final state = service.exportStateOf(account);
+    final busy = service.exportBusy;
+    final waiting = state == DataExportState.requested || state == DataExportState.pending;
+    final (title, body) = switch (state) {
+      _ when busy => (
+          context.tr('Demande de tes sons favoris à TikTok…', 'Asking TikTok for your favorite sounds…'),
+          context.tr('FLŌ s\'en occupe en arrière-plan, tu peux continuer à écouter.', 'FLŌ handles it in the background, keep listening.'),
+        ),
+      DataExportState.requested || DataExportState.pending => (
+          context.tr('Sons favoris demandés à TikTok', 'Favorite sounds requested from TikTok'),
+          context.tr('TikTok prépare tes données (quelques minutes à quelques jours) : FLŌ vérifie tout seul et les importe dès qu\'elles sont prêtes.',
+              'TikTok is preparing your data (minutes to days): FLŌ checks on its own and imports them once ready.'),
+        ),
+      DataExportState.needsUser => (
+          context.tr('Ton export TikTok est prêt', 'Your TikTok export is ready'),
+          context.tr('TikTok demande une confirmation pour le télécharger : touche « Récupérer », FLŌ importe tout seul ensuite.',
+              'TikTok asks for a confirmation to download it: tap “Fetch”, FLŌ imports it on its own afterwards.'),
+        ),
+      _ => (
+          context.tr('TikTok ne montre pas tes sons favoris sur son site', 'TikTok doesn\'t show your favorite sounds on its website'),
+          context.tr(
+              'Ils sont dans l\'export de tes données TikTok. « Demander à TikTok » ouvre la bonne page dans FLŌ (déjà connectée) : choisis JSON, demande les données, FLŌ les importe tout seul quand elles sont prêtes.',
+              'They are in your TikTok data export. “Request from TikTok” opens the right page in FLŌ (already signed in): pick JSON, request the data, FLŌ imports it on its own when ready.'),
+        ),
+    };
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(context.tr('TikTok ne montre pas tes sons favoris sur son site', 'TikTok doesn\'t show your favorite sounds on its website'), style: t.textTheme.titleSmall),
+            Row(children: [
+              if (busy || waiting) ...[
+                busy
+                    ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Icon(Icons.schedule_rounded, size: 18, color: t.colorScheme.primary),
+                const SizedBox(width: 8),
+              ],
+              Expanded(child: Text(title, style: t.textTheme.titleSmall)),
+            ]),
             const SizedBox(height: 6),
-            Text(
-              context.tr(
-                  'Ils sont dans l\'export de tes données TikTok :\n'
-                      '1. App TikTok › Profil › ☰ › Paramètres et confidentialité › Compte › Télécharger tes données.\n'
-                      '2. Choisis le format JSON, puis « Demander les données ».\n'
-                      '3. Quand le fichier est prêt (de quelques minutes à quelques jours), télécharge-le.\n'
-                      '4. Importe-le ici : tes sons favoris arrivent avec leur nom, puis leur image et leur audio.',
-                  'They are in your TikTok data export:\n'
-                      '1. TikTok app › Profile › ☰ › Settings and privacy › Account › Download your data.\n'
-                      '2. Pick JSON, then “Request data”.\n'
-                      '3. When the file is ready (minutes to days), download it.\n'
-                      '4. Import it here: your favorite sounds arrive with their name, then image and audio.'),
-              style: t.textTheme.bodySmall,
-            ),
+            Text(body, style: t.textTheme.bodySmall),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              FilledButton.icon(
+              if (waiting)
+                FilledButton.tonalIcon(
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final n = await service.checkExport();
+                          if (n == 0 && context.mounted) {
+                            showSnack(context, context.tr('Pas encore prêt : FLŌ revérifiera tout seul.', 'Not ready yet: FLŌ will check again on its own.'));
+                          }
+                        },
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: Text(context.tr('Vérifier maintenant', 'Check now')),
+                )
+              else
+                FilledButton.icon(
+                  onPressed: busy ? null : () => TikTokExportScreen.open(context, account: account),
+                  icon: const Icon(Icons.download_rounded),
+                  label: Text(state == DataExportState.needsUser ? context.tr('Récupérer', 'Fetch') : context.tr('Demander à TikTok', 'Request from TikTok')),
+                ),
+              if (waiting)
+                OutlinedButton.icon(
+                  onPressed: () => TikTokExportScreen.open(context, account: account),
+                  icon: const Icon(Icons.open_in_new_rounded),
+                  label: Text(context.tr('Page TikTok', 'TikTok page')),
+                ),
+              OutlinedButton.icon(
                 onPressed: () => importFavoriteSounds(context, account),
                 icon: const Icon(Icons.file_open_rounded),
-                label: Text(context.tr('Importer l\'export', 'Import the export')),
+                label: Text(context.tr('J\'ai le fichier', 'I have the file')),
               ),
-              OutlinedButton.icon(
-                onPressed: () => addTikTokSoundByLink(context, account),
-                icon: const Icon(Icons.link_rounded),
-                label: Text(context.tr('Ajouter un son par lien', 'Add a sound by link')),
-              ),
+              // Sans son encore, le bouton « Lien » du haut n'est pas affiché.
+              if (!hasSounds)
+                OutlinedButton.icon(
+                  onPressed: () => addTikTokSoundByLink(context, account),
+                  icon: const Icon(Icons.link_rounded),
+                  label: Text(context.tr('Ajouter un son par lien', 'Add a sound by link')),
+                ),
             ]),
           ]),
         ),

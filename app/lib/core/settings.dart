@@ -111,6 +111,26 @@ class Settings extends ChangeNotifier {
   bool get autoDownload => _prefs.getBool('autoDownload') ?? false;
   set autoDownload(bool v) => _set('autoDownload', v);
 
+  /// Demande d'export TikTok (ms) : FLŌ guette le fichier pendant 30 jours.
+  int get tiktokExportRequestedAt => _prefs.getInt('tiktokExportRequestedAt') ?? 0;
+  set tiktokExportRequestedAt(int v) => _set('tiktokExportRequestedAt', v);
+
+  /// Dernier export TikTok importé (ms) : nouvelle demande automatique au plus
+  /// une fois par semaine ensuite, pour les nouveaux favoris.
+  int get tiktokExportImportedAt => _prefs.getInt('tiktokExportImportedAt') ?? 0;
+  set tiktokExportImportedAt(int v) => _set('tiktokExportImportedAt', v);
+
+  /// Exports TikTok déjà importés (chemin|taille), pour ne pas les relire.
+  List<String> get importedExports => _prefs.getStringList('importedExports') ?? const [];
+  set importedExports(List<String> v) {
+    _prefs.setStringList('importedExports', v);
+    notifyListeners();
+  }
+
+  /// Sons favoris TikTok gardés hors ligne automatiquement (les plus récents) ; 0 = aucun.
+  int get tiktokOffline => _prefs.getInt('tiktokOffline') ?? 50;
+  set tiktokOffline(int v) => _set('tiktokOffline', v);
+
   /// Navigateur dont yt-dlp reprend la session (pour les vidéos privées) : '' = aucun.
   String get cookiesBrowser => _prefs.getString('cookiesBrowser') ?? '';
   set cookiesBrowser(String v) => _set('cookiesBrowser', v);

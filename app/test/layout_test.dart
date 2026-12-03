@@ -80,7 +80,8 @@ void main() {
     }
     db.createPlaylist('Ma playlist avec un nom vraiment long pour tester', trackIds: [1, 2, 3, 4]);
     library = Library(db, FloPaths.forTest(root), settings);
-    final tiktok = db.createAccount(SocialPlatform.tiktok, '@un_pseudo_tiktok_assez_long', auth: '{"session":"[]","uniqueId":"x"}');
+    final tiktok = db.createAccount(SocialPlatform.tiktok, '@un_pseudo_tiktok_assez_long',
+        auth: '{"session":"[]","uniqueId":"x","nickname":"Un pseudo affiché vraiment très long pour tester"}');
     await library.addCloudSounds([
       for (var i = 0; i < 7; i++)
         TikTokSound(id: '90$i', title: i.isEven ? 'son original - quelqu\'un avec un long pseudo $i' : 'Son $i', author: 'auteur$i', duration: const Duration(seconds: 40)),
@@ -91,6 +92,9 @@ void main() {
     ]);
     player = PlayerController(library: library, settings: settings, deckFactory: FakeDeck.new);
     final adaptive = AdaptiveTheme(player, settings);
+    // Export TikTok demandé, en attente : sa carte s'affiche dans Ajouter et Comptes.
+    final accounts = AccountsService(library: library, settings: settings)..needsExport.add(tiktok);
+    settings.tiktokExportRequestedAt = DateTime.now().millisecondsSinceEpoch;
     return MultiProvider(providers: [
       ChangeNotifierProvider.value(value: settings),
       ChangeNotifierProvider.value(value: library),
@@ -98,7 +102,7 @@ void main() {
       ChangeNotifierProvider.value(value: adaptive),
       ChangeNotifierProvider.value(value: WindowService.instance),
       ChangeNotifierProvider.value(value: AnalysisService(library, settings, decoder: (_, _) async => null)),
-      ChangeNotifierProvider.value(value: AccountsService(library: library, settings: settings)),
+      ChangeNotifierProvider.value(value: accounts),
     ], child: const FloApp());
   }
 
@@ -141,6 +145,9 @@ void main() {
             final nav = Navigator.of(tester.element(find.byType(HomeScreen)));
             nav.push(MaterialPageRoute<void>(builder: (_) => build(library)));
             await tester.pumpAndSettle();
+          }
+          if (build != null && name.startsWith('Ajouter')) {
+            expect(find.text('Sons favoris demandés à TikTok'), findsOneWidget, reason: 'carte de l\'export en attente');
           }
           // Fait défiler jusqu'en bas : tout le contenu est construit.
           final scrollables = find.byType(Scrollable);
