@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
@@ -135,15 +136,165 @@ class AccountsService extends ChangeNotifier {
   Future<Account> connectTikTok(String session, {TikTokProfile? profile}) async {
     final bridge = tiktok;
     if (bridge == null) throw TikTokException('TikTok indisponible sur cet appareil');
-    final who = profile ?? await bridge.profile(session);
+    var who = profile ?? await bridge.profile(session);
+    // Photo et nom affiché du profil public, s'ils manquent.
+    if (who.avatar == null || who.nickname.isEmpty) {
+      try {
+        final pub = await bridge.publicProfile(session, who.uniqueId);
+        if (pub != null) {
+          who = TikTokProfile(
+            uniqueId: who.uniqueId,
+            nickname: who.nickname.isNotEmpty ? who.nickname : pub.nickname,
+            avatar: who.avatar ?? pub.avatar,
+            secUid: who.secUid ?? pub.secUid,
+          );
+        }
+      } catch (e) {
+        debugPrint('Profil public TikTok : $e');
+      }
+    }
+    // Photo gardée sur l'appareil (les liens TikTok expirent).
+    final avatar = await _cacheAvatar(who.avatar);
     final name = '@${who.uniqueId}';
     final existing = accounts.where((a) => a.platform == SocialPlatform.tiktok && a.name == name).firstOrNull;
-    final id = existing?.id ?? library.db.createAccount(SocialPlatform.tiktok, name, avatar: who.avatar, auth: _tiktokAuth(session, who));
-    if (existing != null) library.db.updateAccount(id, avatar: who.avatar, auth: _tiktokAuth(session, who));
+    final id = existing?.id ?? library.db.createAccount(SocialPlatform.tiktok, name, avatar: avatar, auth: _tiktokAuth(session, who));
+    if (existing != null) library.db.updateAccount(id, avatar: avatar, auth: _tiktokAuth(session, who));
     notifyListeners();
     final account = accounts.firstWhere((a) => a.id == id);
+    // Site sans sons favoris : la synchro demande l'export à TikTok tout de
+    // suite (en arrière-plan), puis il est récupéré tout seul quand il est prêt.
     await sync(account);
     return accounts.firstWhere((a) => a.id == id);
+  }
+
+  /// Photo et nom affiché d'un compte connecté avant qu'ils soient gardés :
+  /// lus une fois par session sur le profil public.
+  final _profileChecked = <int>{};
+  Future<void> _refreshTikTokProfile(Account a, String session, TikTokProfile who) async {
+    final bridge = tiktok;
+    final local = a.avatar != null && !a.avatar!.startsWith('http') && File(a.avatar!).existsSync();
+    if (bridge == null || (local && who.nickname.isNotEmpty) || !_profileChecked.add(a.id)) return;
+    try {
+      final pub = await bridge.publicProfile(session, who.uniqueId);
+      final avatar = await _cacheAvatar(local ? a.avatar : (pub?.avatar ?? a.avatar));
+      final merged = TikTokProfile(
+        uniqueId: who.uniqueId,
+        nickname: who.nickname.isNotEmpty ? who.nickname : (pub?.nickname ?? ''),
+        avatar: avatar,
+        secUid: who.secUid ?? pub?.secUid,
+      );
+      if (avatar == a.avatar && merged.nickname == who.nickname) return;
+      library.db.updateAccount(a.id, avatar: avatar, auth: _tiktokAuth(session, merged));
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Profil TikTok : $e');
+    }
+  }
+
+  Future<String?> _cacheAvatar(String? url) async {
+    if (url == null || !url.startsWith('http')) return url;
+    try {
+      final bytes = await fetchBytes(url);
+      if (bytes == null || bytes.length < 100) return url;
+      final dir = library.paths.artworkDir..createSync(recursive: true);
+      final f = File(p.join(dir.path, 'avatar-${sha1.convert(bytes)}.jpg'));
+      if (!f.existsSync()) f.writeAsBytesSync(bytes);
+      return f.path;
+    } catch (_) {
+      return url;
+    }
+  }
+
+  // ------------------------------------- Export TikTok, sans rien faire
+
+  /// État de l'export demandé à TikTok, par compte.
+  final exportState = <int, DataExportState>{};
+
+  /// Demande ou récupération de l'export en cours (vue cachée).
+  bool get exportBusy => _requesting != null || _checking != null;
+  Future<DataExportState>? _requesting;
+  Future<int>? _checking;
+
+  /// État de l'export pour [a] : celui de cette session, sinon « en attente »
+  /// s'il a été demandé ces 30 derniers jours, sinon null (jamais demandé).
+  DataExportState? exportStateOf(Account a) {
+    final known = exportState[a.id];
+    if (known != null) return known;
+    final requested = DateTime.fromMillisecondsSinceEpoch(settings.tiktokExportRequestedAt);
+    return DateTime.now().difference(requested) < const Duration(days: 30) ? DataExportState.pending : null;
+  }
+
+  /// Demande l'export des données à TikTok (vue cachée), une fois par mois au plus.
+  Future<DataExportState> requestExport(Account a) {
+    final running = _requesting;
+    if (running != null) return running;
+    final f = _requesting = _requestExport(a).whenComplete(() {
+      _requesting = null;
+      notifyListeners();
+    });
+    notifyListeners();
+    return f;
+  }
+
+  Future<DataExportState> _requestExport(Account a) async {
+    final bridge = tiktok;
+    final session = _sessionOf(a.id);
+    if (bridge == null || session == null) return DataExportState.unsupported;
+    final last = DateTime.fromMillisecondsSinceEpoch(settings.tiktokExportRequestedAt);
+    if (DateTime.now().difference(last) < const Duration(days: 4)) {
+      return exportState[a.id] = DataExportState.pending;
+    }
+    DataExportState state;
+    try {
+      state = await bridge.requestDataExport(session);
+    } catch (e) {
+      debugPrint('Demande d\'export TikTok : $e');
+      state = DataExportState.failed;
+    }
+    if (state == DataExportState.requested || state == DataExportState.pending) {
+      settings.tiktokExportRequestedAt = DateTime.now().millisecondsSinceEpoch;
+    }
+    exportState[a.id] = state;
+    notifyListeners();
+    return state;
+  }
+
+  /// Export demandé récemment : récupéré et importé s'il est prêt (vue cachée).
+  Future<int> checkExport() {
+    final running = _checking;
+    if (running != null) return running;
+    final f = _checking = _checkExport().whenComplete(() {
+      _checking = null;
+      notifyListeners();
+    });
+    notifyListeners();
+    return f;
+  }
+
+  Future<int> _checkExport() async {
+    final bridge = tiktok;
+    final requested = DateTime.fromMillisecondsSinceEpoch(settings.tiktokExportRequestedAt);
+    if (bridge == null || DateTime.now().difference(requested) > const Duration(days: 30)) return 0;
+    final a = accounts.where((x) => x.platform == SocialPlatform.tiktok && x.auth != null).firstOrNull;
+    final session = a == null ? null : _sessionOf(a.id);
+    if (a == null || session == null) return 0;
+    try {
+      final (path, state) = await bridge.downloadDataExport(session, p.join(library.paths.support.path, 'exports'));
+      if (path == null) {
+        exportState[a.id] = state ?? DataExportState.pending;
+        notifyListeners();
+        return 0;
+      }
+      final report = await importTikTokExport(path, into: a);
+      settings.tiktokExportRequestedAt = 0;
+      exportState.remove(a.id);
+      exportImported = report.sounds;
+      notifyListeners();
+      return report.sounds;
+    } catch (e) {
+      debugPrint('Récupération de l\'export TikTok : $e');
+      return 0;
+    }
   }
 
   static String _tiktokAuth(String session, TikTokProfile who) =>
@@ -155,6 +306,7 @@ class AccountsService extends ChangeNotifier {
     final auth = jsonDecode(a.auth!) as Map<String, Object?>;
     final session = auth['session'] as String;
     final who = TikTokProfile(uniqueId: auth['uniqueId'] as String, nickname: (auth['nickname'] as String?) ?? '', secUid: auth['secUid'] as String?);
+    unawaited(_refreshTikTokProfile(a, session, who));
     syncProgress[a.id] = 0;
     final sounds = await bridge.favoriteSounds(session, who, progress: (n) {
       syncProgress[a.id] = n;
@@ -390,6 +542,7 @@ class AccountsService extends ChangeNotifier {
     }
     library.db.updateAccount(a.id, syncedAt: DateTime.now());
     needsExport.remove(a.id);
+    settings.tiktokExportImportedAt = DateTime.now().millisecondsSinceEpoch;
     notifyListeners();
     // Les plus récents d'abord ; les autres au fil de l'affichage et de l'écoute.
     unawaited(_resolveMissing(a, max: 60));
@@ -714,6 +867,10 @@ class AccountsService extends ChangeNotifier {
       } on TikTokException catch (e) {
         if (e.noSoundsTab) {
           needsExport.add(a.id);
+          // Pas demandé (ou dernier import vieux d'une semaine) : l'export est
+          // demandé à TikTok tout de suite.
+          final imported = DateTime.fromMillisecondsSinceEpoch(settings.tiktokExportImportedAt);
+          if (exportStateOf(a) == null && DateTime.now().difference(imported) > const Duration(days: 7)) unawaited(requestExport(a));
         } else {
           lastError = '${a.name} : $e';
         }

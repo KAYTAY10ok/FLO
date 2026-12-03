@@ -119,12 +119,12 @@ class _TikTokExportScreenState extends State<TikTokExportScreen> {
                     'TikTok ne donne tes sons favoris que dans l\'export de tes données :\n'
                         '1. Ci-dessous, choisis le format JSON, puis « Demander les données ».\n'
                         '2. TikTok le prépare (de quelques minutes à quelques jours).\n'
-                        '3. Reviens ici (Comptes › TikTok › Mes sons favoris) et touche « Télécharger » : FLŌ importe tout seul.'
+                        '3. C\'est tout : FLŌ vérifie tout seul (à chaque ouverture et toutes les 30 minutes) et importe tes sons dès qu\'ils sont prêts.'
                         '${desktop ? '\nTéléchargé dans ton navigateur ? FLŌ le repère aussi dans Téléchargements.' : ''}',
                     'TikTok only gives your favorite sounds in your data export:\n'
                         '1. Below, pick JSON, then “Request data”.\n'
                         '2. TikTok prepares it (minutes to days).\n'
-                        '3. Come back here (Accounts › TikTok › My favorite sounds) and tap “Download”: FLŌ imports it on its own.'
+                        '3. That\'s it: FLŌ checks on its own (at every launch and every 30 minutes) and imports your sounds once ready.'
                         '${desktop ? '\nDownloaded in your browser? FLŌ also spots it in Downloads.' : ''}'),
             style: t.textTheme.bodySmall,
           ),

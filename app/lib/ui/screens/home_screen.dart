@@ -65,13 +65,22 @@ class HomeScreen extends StatelessWidget {
     final playlists = library.playlists.take(8).toList();
     return Scaffold(
       body: CustomScrollView(slivers: [
-        SliverAppBar.large(
-          backgroundColor: Colors.transparent,
-          title: Text(_greeting(context), style: t.textTheme.headlineMedium),
-          actions: [
-            if (!isDesktopLayout(context)) Padding(padding: const EdgeInsets.only(right: 4), child: FloLogo(size: 18, color: t.colorScheme.onSurface)),
-            const Padding(padding: EdgeInsets.only(right: 8), child: AccountButton()),
-          ],
+        // En-tête qui défile avec la page (pas de barre transparente épinglée
+        // qui recouvrirait le contenu en faisant défiler).
+        SliverToBoxAdapter(
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 8, 12),
+              child: Row(children: [
+                Expanded(
+                  child: Text(_greeting(context), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.headlineMedium),
+                ),
+                if (!isDesktopLayout(context)) Padding(padding: const EdgeInsets.only(right: 4), child: FloLogo(size: 18, color: t.colorScheme.onSurface)),
+                const AccountButton(),
+              ]),
+            ),
+          ),
         ),
         if (current != null)
           SliverToBoxAdapter(

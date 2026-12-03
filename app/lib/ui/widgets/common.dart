@@ -8,6 +8,34 @@ import '../../core/library.dart';
 import '../../core/settings.dart';
 import '../theme.dart';
 
+/// Photo de profil d'un compte, ronde : fichier gardé sur l'appareil ou
+/// lien ; icône si aucune photo n'est lisible.
+class AccountAvatar extends StatelessWidget {
+  const AccountAvatar({super.key, required this.avatar, this.radius = 20, this.icon = Icons.account_circle_rounded});
+
+  final String? avatar;
+  final double radius;
+  final IconData icon;
+
+  static ImageProvider? image(String? avatar) {
+    if (avatar == null || avatar.isEmpty) return null;
+    if (avatar.startsWith('http')) return NetworkImage(avatar);
+    final f = File(avatar);
+    return f.existsSync() ? FileImage(f) : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final img = image(avatar);
+    return CircleAvatar(
+      radius: radius,
+      backgroundImage: img,
+      onBackgroundImageError: img == null ? null : (_, _) {},
+      child: img == null ? Icon(icon, size: radius) : null,
+    );
+  }
+}
+
 /// Pochette avec repli dégradé + initiale quand le fichier n'en a pas.
 class Artwork extends StatelessWidget {
   const Artwork({super.key, required this.artwork, this.size, this.radius = FloRadius.sm, this.seed = '', this.icon = Icons.music_note_rounded, this.fill = false});

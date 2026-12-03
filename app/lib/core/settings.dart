@@ -115,6 +115,11 @@ class Settings extends ChangeNotifier {
   int get tiktokExportRequestedAt => _prefs.getInt('tiktokExportRequestedAt') ?? 0;
   set tiktokExportRequestedAt(int v) => _set('tiktokExportRequestedAt', v);
 
+  /// Dernier export TikTok importé (ms) : nouvelle demande automatique au plus
+  /// une fois par semaine ensuite, pour les nouveaux favoris.
+  int get tiktokExportImportedAt => _prefs.getInt('tiktokExportImportedAt') ?? 0;
+  set tiktokExportImportedAt(int v) => _set('tiktokExportImportedAt', v);
+
   /// Exports TikTok déjà importés (chemin|taille), pour ne pas les relire.
   List<String> get importedExports => _prefs.getStringList('importedExports') ?? const [];
   set importedExports(List<String> v) {

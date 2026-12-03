@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Size;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../core/http_util.dart' as http;
 import '../core/tiktok.dart';
 import '../core/web_agent.dart';
 
@@ -162,7 +163,7 @@ class TikTokWeb implements TikTokBridge {
 ''';
 
   /// Ouvre [url] dans une vue web cachée, avec la session, et exécute [work].
-  Future<T> _page<T>(String session, String url, Future<T> Function(_Page page) work, {bool mobile = false}) => _exclusive(() async {
+  Future<T> _page<T>(String session, String url, Future<T> Function(_Page page) work, {bool mobile = false, void Function(DownloadStartRequest request)? onDownload}) => _exclusive(() async {
         await _restore(session);
         final loaded = Completer<void>();
         final view = HeadlessInAppWebView(
@@ -175,6 +176,7 @@ class TikTokWeb implements TikTokBridge {
             userAgent: mobile ? mobileUserAgent : desktopUserAgent,
             mediaPlaybackRequiresUserGesture: true,
             javaScriptEnabled: true,
+            useOnDownloadStart: onDownload != null,
             isInspectable: kDebugMode,
           ),
           initialUserScripts: UnmodifiableListView([
@@ -184,6 +186,7 @@ class TikTokWeb implements TikTokBridge {
           onLoadStop: (_, _) {
             if (!loaded.isCompleted) loaded.complete();
           },
+          onDownloadStartRequest: onDownload == null ? null : (_, request) => onDownload(request),
           onReceivedError: (_, request, error) {
             if (request.isForMainFrame == true && !loaded.isCompleted) loaded.completeError(TikTokException('TikTok injoignable : ${error.description}'));
           },
@@ -276,6 +279,93 @@ class TikTokWeb implements TikTokBridge {
         final list = sounds.values.toList();
         return max == null ? list : list.take(max).toList();
       });
+
+  @override
+  Future<TikTokProfile?> publicProfile(String session, String uniqueId) => _page(session, 'https://www.tiktok.com/@$uniqueId', (page) async {
+        for (var i = 0; i < 10; i++) {
+          await page.wait(const Duration(milliseconds: 700));
+          final p = parsePublicProfile(await page.universalData());
+          if (p != null) return p;
+        }
+        return null;
+      });
+
+  static const _exportPage = 'https://www.tiktok.com/setting/download-your-data';
+
+  /// État de la page « Télécharger tes données » (et clics utiles, une fois chacun).
+  static const _exportScript = r'''
+(function (mode) {
+  var body = document.body ? (document.body.innerText || '') : '';
+  if (document.querySelector('input[type=password]')) return 'needsUser';
+  var els = Array.prototype.slice.call(document.querySelectorAll('button, [role=button], [role=tab], [role=radio], label, a, div, span, p'));
+  function find(re, clickable) {
+    return els.find(function (e) {
+      var t = (e.textContent || '').trim();
+      if (!re.test(t) || e.children.length > 3) return false;
+      if (!clickable) return true;
+      return !e.disabled && e.getAttribute('aria-disabled') !== 'true';
+    });
+  }
+  if (mode === 'request') {
+    var json = find(/^json$/i, true);
+    if (json && !window.__floJson) { json.click(); window.__floJson = 1; return 'clicked'; }
+    var req = find(/^(demander les données|request data|solicitar datos|daten anfordern|richiedi i dati|richiedi dati)$/i, true);
+    if (req && !window.__floReq) { req.click(); window.__floReq = 1; return 'clicked'; }
+    if (window.__floReq) return 'requested';
+    if (/en attente|pending|in attesa|ausstehend|pendiente/i.test(body)) return 'pending';
+    return 'waiting';
+  }
+  var tab = find(/^(télécharger les données|download data|descargar datos|daten herunterladen|scarica i dati)$/i, true);
+  if (tab && !window.__floTab) { tab.click(); window.__floTab = 1; return 'clicked'; }
+  var dl = find(/^(télécharger|download|descargar|herunterladen|scarica)$/i, true);
+  if (dl && !window.__floDl) { dl.click(); window.__floDl = 1; return 'clicked'; }
+  if (window.__floDl) return 'downloading';
+  if (/en attente|pending|in attesa|ausstehend|pendiente/i.test(body)) return 'pending';
+  return 'waiting';
+})''';
+
+  @override
+  Future<DataExportState> requestDataExport(String session) => _page(session, _exportPage, (page) async {
+        for (var i = 0; i < 30; i++) {
+          await page.wait(const Duration(milliseconds: 900));
+          final state = await page.c.evaluateJavascript(source: "$_exportScript('request')");
+          switch (state) {
+            case 'requested':
+              await page.wait(const Duration(seconds: 2));
+              return DataExportState.requested;
+            case 'pending':
+              return DataExportState.pending;
+            case 'needsUser':
+              return DataExportState.needsUser;
+          }
+        }
+        return DataExportState.failed;
+      });
+
+  @override
+  Future<(String?, DataExportState?)> downloadDataExport(String session, String destDir) async {
+    final got = Completer<DownloadStartRequest>();
+    return _page(session, _exportPage, onDownload: (r) {
+      if (!got.isCompleted) got.complete(r);
+    }, (page) async {
+      for (var i = 0; i < 30 && !got.isCompleted; i++) {
+        await page.wait(const Duration(milliseconds: 900));
+        final state = await page.c.evaluateJavascript(source: "$_exportScript('download')");
+        if (state == 'needsUser') return (null, DataExportState.needsUser);
+        if (state == 'pending' && i > 8) return (null, DataExportState.pending);
+      }
+      if (!got.isCompleted) return (null, DataExportState.pending);
+      final req = await got.future;
+      final url = req.url.toString();
+      // Fichier fabriqué par la page (blob:) : à télécharger dans la page visible.
+      if (!url.startsWith('http')) return (null, DataExportState.needsUser);
+      final name = (req.suggestedFilename?.isNotEmpty ?? false) ? req.suggestedFilename! : 'tiktok_export_${DateTime.now().millisecondsSinceEpoch}.zip';
+      Directory(destDir).createSync(recursive: true);
+      final dest = '$destDir${Platform.pathSeparator}$name';
+      await http.downloadAny(url, dest, headers: await requestHeaders(url));
+      return (dest, null);
+    });
+  }
 
   @override
   Future<Map<String, String>> requestHeaders(String url) async {

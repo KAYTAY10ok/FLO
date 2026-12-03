@@ -7,6 +7,7 @@ import '../../core/accounts_service.dart';
 import '../../core/models.dart';
 import '../../core/settings.dart';
 import '../../core/smart_import.dart';
+import '../../core/tiktok.dart' show DataExportState;
 import '../../platform/google_sign_in.dart';
 import '../i18n.dart';
 import '../navigation.dart';
@@ -32,7 +33,7 @@ class AccountButton extends StatelessWidget {
               label: Text('${accounts.length}'),
               child: const Icon(Icons.account_circle_outlined),
             )
-          : CircleAvatar(radius: 14, backgroundImage: NetworkImage(avatar)),
+          : AccountAvatar(avatar: avatar, radius: 14),
     );
   }
 }
@@ -97,13 +98,13 @@ class _AccountTile extends StatelessWidget {
     final a = account;
     final syncing = service.syncing.contains(a.id);
     final isYouTube = a.platform == SocialPlatform.youtube;
+    final shown = a.displayName;
+    final export = !isYouTube && service.needsExport.contains(a.id) ? service.exportStateOf(a) : null;
     return ListTile(
-      leading: CircleAvatar(
-        backgroundImage: a.avatar == null ? null : NetworkImage(a.avatar!),
-        child: a.avatar == null ? Icon(isYouTube ? Icons.smart_display_rounded : Icons.music_video_rounded) : null,
-      ),
-      title: Text(a.name),
+      leading: AccountAvatar(avatar: a.avatar, icon: isYouTube ? Icons.smart_display_rounded : Icons.music_video_rounded),
+      title: Text(shown, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text([
+        if (shown != a.name) a.name,
         isYouTube ? 'YouTube' : 'TikTok',
         if (syncing && service.syncProgress[a.id] != null)
           context.tr('récupération… ${service.syncProgress[a.id]} son(s)', 'fetching… ${service.syncProgress[a.id]} sound(s)')
@@ -111,8 +112,9 @@ class _AccountTile extends StatelessWidget {
           context.tr('${service.favoritesOf(a)} favori(s)', '${service.favoritesOf(a)} favorite(s)')
         else
           context.tr('${service.favoritesOf(a)} son(s) favori(s)', '${service.favoritesOf(a)} favorite sound(s)'),
+        if (export != null) exportStatusText(context, export, busy: service.exportBusy),
         if (a.syncedAt != null) context.tr('mis à jour ${MaterialLocalizations.of(context).formatShortDate(a.syncedAt!)}', 'updated ${MaterialLocalizations.of(context).formatShortDate(a.syncedAt!)}'),
-      ].join(' · ')),
+      ].join(' · '), maxLines: 3, overflow: TextOverflow.ellipsis),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         if (syncing)
           const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
@@ -215,24 +217,28 @@ Future<void> _connectTikTok(BuildContext context) async {
     final a = await service.connectTikTok(session, profile: profile);
     if (!context.mounted) return;
     final n = service.favoritesOf(a);
-    if (n == 0 && service.needsExport.contains(a.id)) {
-      // Le site ne montre pas les sons favoris : on passe directement par l'export.
-      await TikTokExportScreen.open(context, account: a);
-      return;
-    }
     showSnack(
       context,
       n == 0 && service.needsExport.contains(a.id)
-          // Le site TikTok ne montre pas les sons favoris : l'export les contient.
-          ? context.tr('${a.name} connecté. TikTok ne montre pas tes sons favoris sur son site : importe ton export TikTok (onglet Ajouter).',
-              '${a.name} connected. TikTok doesn\'t show your favorite sounds on its site: import your TikTok export (Add tab).')
-          : context.tr('${a.name} : $n son(s) favori(s) prêts à écouter', '${a.name}: $n favorite sound(s) ready to play'),
+          // Le site TikTok ne montre pas les sons favoris : FLŌ demande l'export
+          // tout seul et l'importe quand TikTok l'a préparé.
+          ? context.tr('${a.displayName} connecté. FLŌ demande tes sons favoris à TikTok : ils arriveront tout seuls dès qu\'ils sont prêts.',
+              '${a.displayName} connected. FLŌ is requesting your favorite sounds from TikTok: they\'ll arrive on their own once ready.')
+          : context.tr('${a.displayName} : $n son(s) favori(s) prêts à écouter', '${a.displayName}: $n favorite sound(s) ready to play'),
     );
     pushPage(context, AddScreen(accountId: a.id));
   } catch (e) {
     if (context.mounted) showSnack(context, context.tr('TikTok : $e', 'TikTok: $e'));
   }
 }
+
+/// Où en est l'export TikTok, en quelques mots.
+String exportStatusText(BuildContext context, DataExportState state, {bool busy = false}) => switch (state) {
+      _ when busy => context.tr('demande à TikTok en cours…', 'asking TikTok…'),
+      DataExportState.requested || DataExportState.pending => context.tr('sons demandés à TikTok', 'sounds requested from TikTok'),
+      DataExportState.needsUser => context.tr('export prêt à récupérer', 'export ready to fetch'),
+      DataExportState.unsupported || DataExportState.failed => context.tr('export à demander', 'export to request'),
+    };
 
 /// Configuration unique de la connexion Google (identifiant client gratuit).
 Future<bool?> showYouTubeSetup(BuildContext context) {

@@ -60,6 +60,12 @@ class FakeTikTok extends TikTokBridge {
   ];
   final sessions = <String>[];
   bool noSoundsTab = false;
+  TikTokProfile me = const TikTokProfile(uniqueId: 'demo', nickname: 'Demo', avatar: 'https://p16/demo.jpeg');
+  TikTokProfile? publicInfo;
+  int exportRequests = 0;
+  DataExportState exportReply = DataExportState.requested;
+  String? exportFile;
+  DataExportState? exportWaiting = DataExportState.pending;
   final links = <String>[];
   List<int>? pageBytes;
   final headersAsked = <String>[];
@@ -77,8 +83,20 @@ class FakeTikTok extends TikTokBridge {
   Future<TikTokProfile> profile(String session) async {
     sessions.add(session);
     if (session == 'expiree') throw TikTokException('Session TikTok expirée', sessionExpired: true);
-    return const TikTokProfile(uniqueId: 'demo', nickname: 'Demo', avatar: 'https://p16/demo.jpeg');
+    return me;
   }
+
+  @override
+  Future<TikTokProfile?> publicProfile(String session, String uniqueId) async => publicInfo;
+
+  @override
+  Future<DataExportState> requestDataExport(String session) async {
+    exportRequests++;
+    return exportReply;
+  }
+
+  @override
+  Future<(String?, DataExportState?)> downloadDataExport(String session, String destDir) async => (exportFile, exportFile == null ? exportWaiting : null);
 
   @override
   Future<List<TikTokSound>> favoriteSounds(String session, TikTokProfile who, {int? max, void Function(int count)? progress}) async {
@@ -224,6 +242,85 @@ void main() {
       // La session est gardée pour les synchronisations suivantes.
       await s.sync(a);
       expect(tiktok.sessions.last, 'cookies-demo');
+    });
+
+    test('TikTok : photo de profil gardée sur l\'appareil et pseudo affiché', () async {
+      // Profil de session sans photo ni nom : complétés par le profil public.
+      final photo = 'https://p16-sign.tiktokcdn.com/tos-avatar/${'a' * 120}.jpeg';
+      tiktok.me = const TikTokProfile(uniqueId: 'demo', nickname: '');
+      tiktok.publicInfo = TikTokProfile(uniqueId: 'demo', nickname: 'Démo Officiel', avatar: photo);
+      final s = service();
+      final a = await s.connectTikTok('c');
+      expect(a.name, '@demo');
+      expect(a.displayName, 'Démo Officiel');
+      expect(a.avatar, isNot(startsWith('http')), reason: 'les liens de photo TikTok expirent');
+      expect(File(a.avatar!).readAsStringSync(), photo);
+    });
+
+    test('TikTok : compte connecté avant la 1.7 complété à la synchro', () async {
+      final photo = 'https://p16-sign.tiktokcdn.com/tos-avatar/${'b' * 120}.jpeg';
+      tiktok.me = const TikTokProfile(uniqueId: 'demo', nickname: '');
+      final s = service();
+      final a = await s.connectTikTok('c');
+      expect(a.avatar, isNull);
+      expect(a.displayName, '@demo');
+      tiktok.publicInfo = TikTokProfile(uniqueId: 'demo', nickname: 'Démo', avatar: photo);
+      // Nouvelle session de l'app (profil relu une fois par session).
+      final s2 = service();
+      await s2.sync(s2.accounts.single);
+      await pumpEventQueue(times: 40);
+      final b = s2.accounts.single;
+      expect(b.displayName, 'Démo');
+      expect(File(b.avatar!).existsSync(), isTrue);
+    });
+
+    test('TikTok : connexion seule → export demandé, puis importé tout seul quand il est prêt', () async {
+      tiktok.noSoundsTab = true;
+      final s = service();
+      final a = await s.connectTikTok('c');
+      await pumpEventQueue(times: 40);
+      expect(tiktok.exportRequests, 1, reason: 'demandé dès la connexion, sans rien faire');
+      expect(s.exportStateOf(a), DataExportState.requested);
+      expect(s.exportBusy, isFalse);
+      // Pas encore prêt : rien d'importé, état « en attente ».
+      expect(await s.checkExport(), 0);
+      expect(s.exportStateOf(a), DataExportState.pending);
+      // Synchro suivante : pas de nouvelle demande pendant l'attente.
+      await s.sync(s.accounts.single);
+      await pumpEventQueue(times: 40);
+      expect(tiktok.exportRequests, 1);
+      // Prêt : téléchargé et importé, sons favoris disponibles.
+      tiktok.exportFile = (File('${root.path}/export.json')
+            ..writeAsStringSync(jsonEncode({
+              'Likes and Favorites': {
+                'Favorite Sounds': {
+                  'FavoriteSoundList': [
+                    {'Date': '2026-11-02 10:00:00', 'Link': 'https://m.tiktok.com/h5/share/music/7000000001.html'},
+                    {'Date': '2026-11-05 10:00:00', 'Link': 'https://m.tiktok.com/h5/share/music/7000000002.html'},
+                  ],
+                },
+              },
+            })))
+          .path;
+      expect(await s.checkExport(), 2);
+      expect(s.soundsOf(a).length, 2);
+      expect(s.exportImported, 2, reason: 'message « sons importés »');
+      expect(s.exportStateOf(a), isNull);
+      // Rien à vérifier ensuite, et pas de nouvelle demande la même semaine.
+      expect(await s.checkExport(), 0);
+      await s.sync(s.accounts.single);
+      await pumpEventQueue(times: 40);
+      expect(tiktok.exportRequests, 1);
+    });
+
+    test('TikTok : export à confirmer → état « à récupérer »', () async {
+      tiktok.noSoundsTab = true;
+      tiktok.exportWaiting = DataExportState.needsUser;
+      final s = service();
+      final a = await s.connectTikTok('c');
+      await pumpEventQueue(times: 40);
+      expect(await s.checkExport(), 0);
+      expect(s.exportStateOf(a), DataExportState.needsUser);
     });
 
     test('TikTok : resynchronisation (son retiré des favoris) et même compte reconnecté', () async {

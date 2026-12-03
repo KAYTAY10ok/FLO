@@ -125,9 +125,17 @@ jobs:
           cache: true
       - run: flutter pub get
       - name: Compilation (sans signature)
+        # CocoaPods télécharge ses index en ligne pendant la compilation : une
+        # coupure réseau passagère sur la machine GitHub ne doit pas faire
+        # échouer la release, d'où les nouvelles tentatives.
         run: |
           V=${TAG#v}
-          flutter build ios --release --no-codesign --build-name=$V
+          for i in 1 2 3; do
+            flutter build ios --release --no-codesign --build-name=$V && exit 0
+            echo "Compilation iOS échouée (tentative $i), nouvel essai dans $((i * 30)) s"
+            sleep $((i * 30))
+          done
+          exit 1
       - name: Paquet IPA
         run: |
           mkdir -p ../dist/Payload

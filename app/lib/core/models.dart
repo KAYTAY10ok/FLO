@@ -7,6 +7,8 @@
 /// - `SourceRef` se réduit à [Track.path] (source `local`).
 library;
 
+import 'dart:convert';
+
 import 'smart_import.dart';
 
 enum Availability { local, missing }
@@ -205,9 +207,20 @@ class Account {
   final String name;
   final String? avatar;
 
-  /// Jetons OAuth (JSON), seulement pour YouTube.
+  /// Jetons OAuth (YouTube) ou session et profil (TikTok), en JSON.
   final String? auth;
   final DateTime? syncedAt;
+
+  /// Nom affiché (pseudo choisi sur TikTok), sinon le nom du compte.
+  String get displayName {
+    if (auth == null) return name;
+    try {
+      final nick = (jsonDecode(auth!) as Map)['nickname'];
+      return nick is String && nick.trim().isNotEmpty ? nick.trim() : name;
+    } catch (_) {
+      return name;
+    }
+  }
 }
 
 class ListeningStats {
