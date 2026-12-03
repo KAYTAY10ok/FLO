@@ -152,6 +152,31 @@ void main() {
       expect(soundOfPage(music, url: 'https://www.tiktok.com/music/Nuit-Bleue-7234567890123')!.title, 'Nuit Bleue');
       expect(soundOfPage({'x': 1}, url: 'https://www.tiktok.com/@x/video/1'), isNull);
       expect(soundIdFromUrl('https://www.tiktokv.com/share/music/7234567890123.html'), '7234567890123');
+      // Format de l'export TikTok (« Favorite Sounds »).
+      expect(soundIdFromUrl('https://m.tiktok.com/h5/share/music/7000000000000000001.html'), '7000000000000000001');
+      expect(soundIdFromUrl('https://www.tiktok.com/@x/video/7000000000000000001'), isNull);
+    });
+
+    test('vidéo dont la musique n\'a pas de lien audio : le son de la vidéo sert de source', () {
+      final page = {
+        '__DEFAULT_SCOPE__': {
+          'webapp.video-detail': {
+            'itemInfo': {
+              'itemStruct': {
+                'id': '73002',
+                'video': {'playAddr': 'https://v16-webapp-prime.tiktok.com/video/73002.mp4', 'cover': 'https://v/c.jpeg', 'duration': 15},
+                'music': {'id': '6802', 'title': 'Blinding Lights', 'authorName': 'The Weeknd', 'playUrl': ''},
+              },
+            },
+          },
+        },
+      };
+      final s = soundOfPage(page, url: 'https://www.tiktok.com/@x/video/73002')!;
+      expect(s.id, '6802');
+      expect(s.title, 'Blinding Lights');
+      expect(s.playUrl, 'https://v16-webapp-prime.tiktok.com/video/73002.mp4');
+      expect(s.cover, 'https://v/c.jpeg');
+      expect(s.duration, const Duration(seconds: 15));
     });
 
     test('taille estimée : ≈ 128 kbit/s', () {

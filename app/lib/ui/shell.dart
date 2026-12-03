@@ -183,8 +183,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         extendBody: true,
         body: Column(children: [const ImportBanner(), Expanded(child: _content())]),
         bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-          // Mini-lecteur seulement dans les listes (Bibliothèque, Recherche).
-          if (_tab == 1 || _tab == 2) const MiniPlayer(),
+          // Mini-lecteur sur tous les onglets : ce qui joue est toujours visible.
+          const MiniPlayer(),
           _GlassDock(selected: _tab, onSelect: _select, items: dest),
         ]),
       );

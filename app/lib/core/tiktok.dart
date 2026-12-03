@@ -152,6 +152,14 @@ List<TikTokSound> extractSounds(Object? data, {bool skipVideos = false}) {
   return out.values.toList();
 }
 
+/// Son sans lien audio ni image (page de vidéo dont la musique est masquée).
+TikTokSound? _bareSound(Map node) {
+  final id = _str(node['id']) ?? _str(node['idStr']);
+  final title = _str(node['title']);
+  if (id == null || title == null) return null;
+  return TikTokSound(id: id, title: title.trim().isEmpty ? 'Son original' : title.trim(), author: (_str(node['authorName']) ?? '').trim());
+}
+
 TikTokSound? _soundOf(Map node) {
   final play = _url(node['playUrl']) ?? _url(node['play_url']);
   final title = _str(node['title']);
@@ -208,9 +216,10 @@ String? _url(Object? v) {
 }
 
 /// Identifiant d'un son dans un lien `tiktok.com/music/nom-123456`.
-/// Accepte aussi les liens de partage `tiktokv.com/share/music/123.html`.
+/// Accepte aussi les liens de partage `tiktokv.com/share/music/123.html`
+/// et ceux de l'export TikTok `m.tiktok.com/h5/share/music/123.html`.
 String? soundIdFromUrl(String url) =>
-    RegExp(r'tiktokv?\.com/(?:share/)?music/[^?#]*?-?(\d{6,})').firstMatch(url)?.group(1);
+    RegExp(r'tiktokv?\.com/(?:[^?#\s]*/)?music/[^/?#\s]*?-?(\d{6,})').firstMatch(url)?.group(1);
 
 /// Erreur de synchronisation TikTok (session expirée, page introuvable…).
 class TikTokException implements Exception {
@@ -236,6 +245,22 @@ abstract class TikTokBridge {
 
   /// Son d'une page `tiktok.com/music/…` (ou d'un lien de vidéo).
   Future<TikTokSound?> soundFromLink(String session, String url);
+
+  /// En-têtes à joindre pour télécharger [url] (cookies TikTok du navigateur).
+  Future<Map<String, String>> requestHeaders(String url) async => const {};
+
+  /// Télécharge [url] depuis une page TikTok ouverte (dernier recours) ; null si impossible.
+  Future<List<int>?> fetchInPage(String session, String url) async => null;
+
+  /// Détails de plusieurs sons (nom, auteur, image, audio) d'après leurs
+  /// identifiants ; [found] est appelé pour chaque son lu. Par défaut, une
+  /// page par son ; la vue web en lit plusieurs par page.
+  Future<void> soundsByIds(String session, List<String> ids, void Function(TikTokSound sound) found) async {
+    for (final id in ids) {
+      final s = await soundFromLink(session, 'https://www.tiktok.com/music/son-$id');
+      if (s != null) found(s.id == id ? s : TikTokSound(id: id, title: s.title, author: s.author, album: s.album, duration: s.duration, playUrl: s.playUrl, cover: s.cover, original: s.original));
+    }
+  }
 }
 
 /// Vrai si la liste de cookies contient une session TikTok connectée.
@@ -280,8 +305,28 @@ TikTokSound? soundOfPage(Object? data, {String? url}) {
     if (video is Map) {
       final item = (video['itemInfo'] is Map ? video['itemInfo']['itemStruct'] : null);
       if (item is Map && item['music'] is Map) {
-        final s = extractSounds(item['music']).firstOrNull;
-        if (s != null) return s;
+        final s = extractSounds(item['music']).firstOrNull ?? _bareSound(item['music'] as Map);
+        if (s != null) {
+          // Lien de musique absent (fréquent pour les titres du catalogue) :
+          // le son de la vidéo elle-même (MP4) sert de source audio.
+          if (s.playUrl == null && item['video'] is Map) {
+            final v = item['video'] as Map;
+            final alt = _url(v['playAddr']) ?? _url(v['downloadAddr']) ?? _url(v['play_addr']) ?? _url(v['download_addr']);
+            if (alt != null) {
+              return TikTokSound(
+                id: s.id,
+                title: s.title,
+                author: s.author,
+                album: s.album,
+                duration: s.duration > Duration.zero ? s.duration : Duration(seconds: (_num(v['duration']) ?? 0).round()),
+                playUrl: alt,
+                cover: s.cover ?? _url(v['cover']),
+                original: s.original,
+              );
+            }
+          }
+          return s;
+        }
       }
     }
     // Son : webapp.music-detail › musicInfo › music.

@@ -62,6 +62,9 @@ Future<void> main() async {
 
   // Son TikTok dont le lien audio manque ou a expiré : relu sur sa page.
   player.refreshSource = accounts.refreshSound;
+  // Son TikTok : audio téléchargé et vérifié avant la lecture (cache).
+  player.prepareSource = accounts.audioFor;
+  library.trimCloudCache();
 
   runApp(MultiProvider(
     providers: [

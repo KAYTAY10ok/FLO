@@ -180,6 +180,8 @@ String? tiktokSoundTitle(String url) {
   final i = uri.pathSegments.indexOf('music');
   if (i < 0 || i + 1 >= uri.pathSegments.length) return null;
   var slug = Uri.decodeComponent(uri.pathSegments[i + 1]);
+  // Lien de partage (`share/music/123.html`) : pas de nom dans le lien.
+  if (RegExp(r'^\d+(\.html)?$').hasMatch(slug)) return null;
   slug = slug.replaceFirst(RegExp(r'-\d{6,}$'), '');
   final lower = slug.toLowerCase();
   const generic = ['original-sound', 'son-original', 'sonido-original', 'originalton', 'suono-originale', 'som-original', 'original-audio'];

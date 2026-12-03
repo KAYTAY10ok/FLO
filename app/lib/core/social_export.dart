@@ -23,6 +23,30 @@ List<FindEntry> readSocialExport(String path) {
     return all.where((e) => seen.add(e.url)).toList()
       ..sort((a, b) => (b.date ?? DateTime(0)).compareTo(a.date ?? DateTime(0)));
   }
-  return parseDataExport(File(path).readAsStringSync());
+  // Encodage toléré (certains exports contiennent des caractères mal codés).
+  return parseDataExport(utf8.decode(File(path).readAsBytesSync(), allowMalformed: true));
 }
 
+/// Ce que contient un export, par catégorie (« Sons favoris TikTok » : 12…),
+/// pour expliquer à l'utilisateur ce qui a été lu.
+Map<String, int> exportSummary(List<FindEntry> entries) {
+  final out = <String, int>{};
+  for (final e in entries) {
+    final platform = switch (e.platform) {
+      SocialPlatform.tiktok => 'TikTok',
+      SocialPlatform.instagram => 'Instagram',
+      SocialPlatform.youtube => 'YouTube',
+      _ => 'autres',
+    };
+    final kind = switch (e.kind) {
+      FindKind.sound => 'sons favoris',
+      FindKind.favorite => 'vidéos favorites',
+      FindKind.like => 'vidéos aimées',
+      FindKind.saved => 'enregistrements',
+      FindKind.shared => 'liens',
+    };
+    final key = '$platform · $kind';
+    out[key] = (out[key] ?? 0) + 1;
+  }
+  return out;
+}

@@ -382,24 +382,109 @@ class _ExportCard extends StatelessWidget {
 }
 
 /// Importe l'export TikTok (ZIP ou JSON) : sons favoris du compte.
-Future<void> importFavoriteSounds(BuildContext context, Account a) async {
+Future<void> importFavoriteSounds(BuildContext context, Account? a) async {
   final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['zip', 'json', 'txt']);
   final path = files.firstOrNull?.path;
   if (path == null || !context.mounted) return;
+  await importTikTokExportFile(context, path, into: a);
+}
+
+/// Lit l'export choisi ; s'il n'a pas de sons favoris, dit ce qu'il contient
+/// et propose les sons des vidéos favorites ou aimées à la place.
+Future<void> importTikTokExportFile(BuildContext context, String path, {Account? into}) async {
   final service = context.read<AccountsService>();
+  ExportReport report;
   try {
-    final n = await service.importFavoriteSoundsExport(path, into: a);
-    if (!context.mounted) return;
-    service.needsExport.remove(a.id);
-    showSnack(
-      context,
-      n == 0
-          ? context.tr('Aucun son favori dans ce fichier (choisis bien l\'export JSON de TikTok)', 'No favorite sound in this file (pick TikTok\'s JSON export)')
-          : context.tr('$n son(s) favori(s) ajouté(s) : images et audio arrivent en arrière-plan', '$n favorite sound(s) added: images and audio arrive in the background'),
-    );
+    final preview = service.previewTikTokExport(path);
+    int? limit;
+    if (preview.sounds > 0) {
+      // Beaucoup de sons : combien en ajouter, les plus récents d'abord.
+      final total = preview.sounds;
+      var pick = total;
+      final ok = await showDialog<int>(
+        context: context,
+        builder: (d) => StatefulBuilder(
+          builder: (d, setState) => AlertDialog(
+            title: Text(context.tr('$total son(s) favori(s) trouvé(s)', '$total favorite sound(s) found')),
+            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(context.tr('Combien en ajouter, les plus récents d\'abord ?', 'How many to add, most recent first?')),
+              const SizedBox(height: 10),
+              Wrap(spacing: 8, runSpacing: 6, children: [
+                for (final n in [for (final m in const [100, 500, 1000, 5000]) if (m < total) m, total])
+                  ChoiceChip(
+                    label: Text(n == total ? context.tr('Tous ($n)', 'All ($n)') : '$n'),
+                    selected: pick == n,
+                    onSelected: (_) => setState(() => pick = n),
+                  ),
+              ]),
+              const SizedBox(height: 10),
+              Text(
+                context.tr('Les noms et images arrivent au fil de l\'affichage ; un son se prépare en quelques secondes quand tu l\'écoutes.',
+                    'Names and images arrive as you scroll; a sound gets ready in a few seconds when you play it.'),
+                style: Theme.of(d).textTheme.bodySmall,
+              ),
+            ]),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(d), child: Text(context.tr('Annuler', 'Cancel'))),
+              FilledButton(onPressed: () => Navigator.pop(d, pick), child: Text(context.tr('Ajouter', 'Add'))),
+            ],
+          ),
+        ),
+      );
+      if (ok == null || !context.mounted) return;
+      limit = ok >= total ? null : ok;
+    }
+    report = await service.importTikTokExport(path, into: into, limit: limit);
   } catch (e) {
     if (context.mounted) showSnack(context, context.tr('Fichier illisible : $e', 'Unreadable file: $e'));
+    return;
   }
+  if (!context.mounted) return;
+  if (report.sounds > 0) {
+    showSnack(context, context.tr('${report.sounds} son(s) favori(s) ajouté(s) : images et audio arrivent en arrière-plan',
+        '${report.sounds} favorite sound(s) added: images and audio arrive in the background'));
+    return;
+  }
+  final videos = report.videoLinks;
+  var count = videos.length < 100 ? videos.length : 100;
+  final go = await showDialog<int>(
+    context: context,
+    builder: (d) => StatefulBuilder(
+      builder: (d, setState) => AlertDialog(
+        title: Text(context.tr('Aucun son favori dans ce fichier', 'No favorite sound in this file')),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(report.summary.isEmpty
+                ? context.tr('FLŌ n\'a trouvé aucun lien TikTok. Choisis le fichier « user_data_tiktok.json » (ou le ZIP) de l\'export TikTok au format JSON.',
+                    'FLŌ found no TikTok link. Pick the “user_data_tiktok.json” file (or the ZIP) of the TikTok JSON export.')
+                : context.tr('FLŌ a lu dans ce fichier :', 'FLŌ read in this file:')),
+            for (final e in report.summary.entries) Text('• ${e.key} : ${e.value}'),
+            if (videos.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(context.tr('Ajouter à la place les sons de tes vidéos favorites et aimées (les plus récentes d\'abord) ?',
+                  'Add the sounds of your favorite and liked videos instead (most recent first)?')),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, children: [
+                for (final n in [for (final m in const [50, 100, 200]) if (m < videos.length) m, videos.length])
+                  ChoiceChip(
+                    label: Text(n == videos.length ? context.tr('Toutes ($n)', 'All ($n)') : '$n'),
+                    selected: count == n,
+                    onSelected: (_) => setState(() => count = n),
+                  ),
+              ]),
+            ],
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: Text(context.tr('Fermer', 'Close'))),
+          if (videos.isNotEmpty) FilledButton(onPressed: () => Navigator.pop(d, count), child: Text(context.tr('Ajouter ($count)', 'Add ($count)'))),
+        ],
+      ),
+    ),
+  );
+  if (go == null || go <= 0 || !context.mounted) return;
+  showSnack(context, context.tr('Lecture des sons de $go vidéo(s) en arrière-plan…', 'Reading the sounds of $go video(s) in the background…'));
+  await service.importVideoSounds(videos.take(go).toList(), into: into);
 }
 
 /// Un son favori : image (photo de l'auteur), nom, auteur ; touche pour écouter.
@@ -415,6 +500,11 @@ class _SoundCard extends StatelessWidget {
     final t = Theme.of(context);
     final library = context.read<Library>();
     final service = context.watch<AccountsService>();
+    final incomplete = library.needsDetails(s);
+    if (incomplete) {
+      // Son venu de l'export : nom, image et audio demandés dès qu'il s'affiche.
+      WidgetsBinding.instance.addPostFrameCallback((_) => service.wantDetails([s], first: true));
+    }
     final state = service.cloudDownloads[s.id];
     final playing = context.select<PlayerController, bool>((p) => p.current?.id == s.id);
     final cloud = library.isCloud(s);
@@ -451,7 +541,8 @@ class _SoundCard extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-        Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+        Text(incomplete && s.artist == 'TikTok' ? context.tr('Chargement…', 'Loading…') : s.artist,
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
       ]),
     );
   }

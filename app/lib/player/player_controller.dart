@@ -46,6 +46,13 @@ class PlayerController extends ChangeNotifier {
 
   /// Relit le lien audio d'un son en ligne (absent ou expiré) ; vrai si trouvé.
   Future<bool> Function(Track track)? refreshSource;
+
+  /// Prépare un son en ligne : fichier audio vérifié en cache (chemin), ou
+  /// exception avec la raison. Le lecteur joue ce fichier, pas le lien.
+  Future<String> Function(Track track)? prepareSource;
+
+  /// Son en ligne en cours de préparation (affiché, pas encore audible).
+  bool loading = false;
   final _refreshed = <int>{};
   final Duration tick;
   final Random _random;
@@ -276,6 +283,32 @@ class PlayerController extends ChangeNotifier {
     final id = queue.current;
     if (id == null) return;
     var track = library.byId(id);
+    if (track != null && library.isCloud(track) && prepareSource != null && library.cachedCloudFile(track) == null) {
+      // Son en ligne : affiché tout de suite (mini-lecteur, barre), audio
+      // téléchargé et vérifié avant la lecture.
+      await _deck.stop();
+      _current = track;
+      _duration = track.duration;
+      position.value = Duration.zero;
+      loading = true;
+      notifyListeners();
+      String? failure;
+      try {
+        await prepareSource!(track);
+      } catch (e) {
+        failure = '$e';
+      } finally {
+        loading = false;
+      }
+      if (queue.current != id) return; // l'utilisateur est passé à un autre titre
+      if (failure != null) {
+        lastError = '« ${track.title} » : ${failure.replaceFirst('DownloadException: ', '')}';
+        _playing = false;
+        notifyListeners();
+        return;
+      }
+      track = library.byId(id);
+    }
     if (track != null && library.isCloud(track) && library.playable(track).isEmpty && refreshSource != null) {
       // Son en ligne sans lien audio : on le relit sur sa page TikTok.
       if (await refreshSource!(track)) track = library.byId(id);
@@ -453,6 +486,14 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _prepare(Track next, TransitionPlan plan) async {
+    if (library.isCloud(next) && prepareSource != null && library.cachedCloudFile(next) == null) {
+      // Titre suivant en ligne : préparé en avance pour enchaîner sans blanc.
+      try {
+        await prepareSource!(next);
+      } catch (_) {
+        return;
+      }
+    }
     if (library.playable(next).isEmpty || (!library.isCloud(next) && !library.fileExists(next))) return;
     _preparing = true;
     try {

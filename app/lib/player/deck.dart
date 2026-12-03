@@ -41,8 +41,18 @@ class MediaKitDeck implements Deck {
   final Player _player;
   String _filters = '';
 
+  bool _audioOnly = false;
+
   @override
   Future<void> open(String path, {bool play = false}) async {
+    // Son seul : une vidéo (son TikTok tiré d'une vidéo) est lue sans image.
+    final platform = _player.platform;
+    if (!_audioOnly && platform is NativePlayer) {
+      try {
+        await platform.setProperty('vid', 'no');
+      } catch (_) {}
+      _audioOnly = true;
+    }
     // Sons en ligne (TikTok) : le CDN attend la page d'origine.
     final remote = path.startsWith('http');
     await _player.open(

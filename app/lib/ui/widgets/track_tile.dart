@@ -44,6 +44,12 @@ class TrackTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final library = context.read<Library>();
     final available = library.isCloud(track) || library.fileExists(track);
+    if (library.needsDetails(track)) {
+      // Son TikTok incomplet (export) : détails demandés quand il s'affiche.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) context.read<AccountsService>().wantDetails([track], first: true);
+      });
+    }
     final variants = library.variantsOf(track.id).length;
     final subtitle = [
       if (track.displayArtist.isNotEmpty) track.displayArtist,

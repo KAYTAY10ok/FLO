@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:material_ui/material_ui.dart';
@@ -91,6 +92,8 @@ class _TikTokLoginScreenState extends State<TikTokLoginScreen> {
             webViewEnvironment: TikTokWeb.environment,
             initialUrlRequest: URLRequest(url: WebUri('https://www.tiktok.com/login')),
             initialSettings: InAppWebViewSettings(userAgent: desktopUserAgent, mediaPlaybackRequiresUserGesture: true, transparentBackground: true),
+            // Pas de vidéo qui se lance avec le son pendant la connexion.
+            initialUserScripts: UnmodifiableListView([UserScript(source: TikTokWeb.silence, injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START)]),
             onWebViewCreated: (c) => _web = c,
             onLoadStop: (_, _) {
               if (mounted) setState(() => _loading = false);
