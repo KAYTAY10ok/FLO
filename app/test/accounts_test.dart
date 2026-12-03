@@ -168,7 +168,8 @@ void main() {
       calls.clear();
       tiktok = FakeTikTok();
       downloads.clear();
-      SharedPreferences.setMockInitialValues({});
+      // Pas de mise hors ligne automatique, sauf dans le test qui la vérifie.
+      SharedPreferences.setMockInitialValues({'tiktokOffline': 0});
       settings = await Settings.load();
       root = Directory.systemTemp.createTempSync('flo_accounts');
       library = Library(FloDatabase.inMemory(), FloPaths.forTest(root), settings);
@@ -521,6 +522,41 @@ void main() {
       s.wantDetails([after.last], first: true);
       await pumpEventQueue(times: 100);
       expect(library.needsDetails(library.byId(after.last.id)!), isFalse);
+    });
+
+    test('sons TikTok hors ligne automatiquement : les N plus récents après la synchronisation', () async {
+      settings.tiktokOffline = 2;
+      final s = service();
+      final a = await s.connectTikTok('c');
+      await pumpEventQueue(times: 50);
+      while (s.cloudQueued > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      final sounds = s.soundsOf(a);
+      expect(sounds.take(2).every((t) => !library.isCloud(t)), isTrue, reason: 'les 2 plus récents téléchargés');
+      expect(sounds.skip(2).every(library.isCloud), isTrue, reason: 'les autres restent en ligne');
+    });
+
+    test('export TikTok repéré dans Téléchargements : importé une seule fois, sans rien demander', () async {
+      final s = service();
+      await s.connectTikTok('c');
+      final downloads = Directory('${root.path}/Downloads')..createSync();
+      File('${downloads.path}/photo.jpg').writeAsStringSync('pas un export');
+      File('${downloads.path}/user_data_tiktok.json').writeAsStringSync(jsonEncode({
+        'Likes and Favorites': {
+          'Favorite Sounds': {
+            'FavoriteSoundList': [
+              for (var i = 0; i < 5; i++) {'Date': '2026-11-0${i + 1} 10:00:00', 'Link': 'https://m.tiktok.com/h5/share/music/${7300000000000000000 + i}.html'},
+            ],
+          },
+        },
+      }));
+      expect(AccountsService.looksLikeTikTokExport('C:/Users/x/Downloads/TikTok_Data_1733.zip'), isTrue);
+      expect(AccountsService.looksLikeTikTokExport('/x/photo.jpg'), isFalse);
+      expect(await s.scanForTikTokExport(folders: [downloads]), 5);
+      expect(s.exportImported, 5);
+      expect(await s.scanForTikTokExport(folders: [downloads]), 0, reason: 'déjà importé');
+      expect(s.soundsOf(s.accounts.single).length, greaterThanOrEqualTo(5));
     });
 
     test('TikTok : session expirée, erreur claire', () async {

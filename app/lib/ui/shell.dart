@@ -79,7 +79,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   /// Erreurs des comptes et téléchargements : toujours affichées.
   String? _shownAccountError;
   void _onAccounts() {
-    final err = context.read<AccountsService>().lastError;
+    final accounts = context.read<AccountsService>();
+    final imported = accounts.exportImported;
+    if (imported != null && mounted) {
+      accounts.exportImported = null;
+      showSnack(context, context.tr('Export TikTok importé : $imported son(s) favori(s)', 'TikTok export imported: $imported favorite sound(s)'));
+    }
+    final err = accounts.lastError;
     if (err != null && err != _shownAccountError && mounted) {
       _shownAccountError = err;
       showSnack(context, err);

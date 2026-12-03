@@ -72,6 +72,9 @@ dart run msix:create --store --identity-name "<Name>" --publisher "<Publisher>" 
 
 ## 3. iPhone sans payer
 
+Le plus simple : la source SideStore (installer une fois, mises à jour en un geste, renouvellement automatique), voir [`docs/iphone.md`](iphone.md).
+
+
 L'App Store demande l'abonnement payant. Deux façons gratuites d'installer FLŌ sur **ton** iPhone :
 
 - **Depuis le Mac** (le plus simple) : `cd app && flutter run`, avec ton identifiant Apple gratuit (voir le README).

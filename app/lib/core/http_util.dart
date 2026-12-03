@@ -67,3 +67,21 @@ Future<List<int>> _head(File f) async {
     await raf.close();
   }
 }
+
+/// Télécharge un fichier quelconque (export TikTok…) avec les en-têtes donnés.
+Future<void> downloadAny(String url, String dest, {Map<String, String>? headers}) async {
+  final client = HttpClient()..userAgent = desktopUserAgent;
+  final part = File('$dest.part');
+  try {
+    final req = await client.getUrl(Uri.parse(url));
+    req.headers.set('Referer', 'https://www.tiktok.com/');
+    headers?.forEach(req.headers.set);
+    final res = await req.close().timeout(const Duration(seconds: 60));
+    if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}', uri: Uri.parse(url));
+    await res.pipe(part.openWrite());
+    await part.rename(dest);
+  } finally {
+    client.close();
+    if (part.existsSync()) part.deleteSync();
+  }
+}

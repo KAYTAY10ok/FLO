@@ -17,6 +17,7 @@ import '../widgets/common.dart';
 import '../widgets/sources_panel.dart';
 import 'accounts_screen.dart';
 import 'smart_import_screen.dart';
+import 'tiktok_export_screen.dart';
 import '../theme.dart';
 
 /// Onglet « Ajouter » : tes favoris des comptes connectés, avec nom et image,
@@ -349,24 +350,21 @@ class _ExportCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               context.tr(
-                  'Ils sont dans l\'export de tes données TikTok :\n'
-                      '1. App TikTok › Profil › ☰ › Paramètres et confidentialité › Compte › Télécharger tes données.\n'
-                      '2. Choisis le format JSON, puis « Demander les données ».\n'
-                      '3. Quand le fichier est prêt (de quelques minutes à quelques jours), télécharge-le.\n'
-                      '4. Importe-le ici : tes sons favoris arrivent avec leur nom, puis leur image et leur audio.',
-                  'They are in your TikTok data export:\n'
-                      '1. TikTok app › Profile › ☰ › Settings and privacy › Account › Download your data.\n'
-                      '2. Pick JSON, then “Request data”.\n'
-                      '3. When the file is ready (minutes to days), download it.\n'
-                      '4. Import it here: your favorite sounds arrive with their name, then image and audio.'),
+                  'Ils sont dans l\'export de tes données TikTok. « Demander à TikTok » ouvre la bonne page dans FLŌ (déjà connectée) : choisis JSON, demande les données, puis reviens les télécharger quand elles sont prêtes. FLŌ les importe tout seul.',
+                  'They are in your TikTok data export. “Request from TikTok” opens the right page in FLŌ (already signed in): pick JSON, request the data, then come back to download it when ready. FLŌ imports it on its own.'),
               style: t.textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
               FilledButton.icon(
+                onPressed: () => TikTokExportScreen.open(context, account: account),
+                icon: const Icon(Icons.download_rounded),
+                label: Text(context.tr('Demander à TikTok', 'Request from TikTok')),
+              ),
+              OutlinedButton.icon(
                 onPressed: () => importFavoriteSounds(context, account),
                 icon: const Icon(Icons.file_open_rounded),
-                label: Text(context.tr('Importer l\'export', 'Import the export')),
+                label: Text(context.tr('J\'ai déjà le fichier', 'I have the file')),
               ),
               OutlinedButton.icon(
                 onPressed: () => addTikTokSoundByLink(context, account),

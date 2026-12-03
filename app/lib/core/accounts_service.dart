@@ -165,6 +165,16 @@ class AccountsService extends ChangeNotifier {
     library.syncPlaylist(playlistName(a), ids);
     library.db.updateAccount(a.id, syncedAt: DateTime.now());
     unawaited(_resolveMissing(a));
+    autoOffline(a);
+  }
+
+  /// Garde hors ligne les N sons favoris les plus récents du compte (réglage
+  /// « Sons TikTok hors ligne »), dans la limite d'espace.
+  void autoOffline(Account a) {
+    final n = settings.tiktokOffline;
+    if (n <= 0) return;
+    final todo = soundsOf(a).take(n).where((t) => library.isCloud(t) && !cloudDownloads.containsKey(t.id)).toList();
+    if (todo.isNotEmpty) downloadSounds(todo);
   }
 
   String? _sessionOf(int? accountId) {
@@ -384,8 +394,67 @@ class AccountsService extends ChangeNotifier {
     // Les plus récents d'abord ; les autres au fil de l'affichage et de l'écoute.
     unawaited(_resolveMissing(a, max: 60));
     unawaited(_addLinksToAccount(a, unnamed));
+    // Et les plus récents gardés hors ligne tout de suite.
+    autoOffline(a);
     return report;
   }
+
+  // ------------------------------------------ Export TikTok automatique
+
+  /// Dossiers où un export TikTok téléchargé arrive (Windows, Mac).
+  List<Directory> get downloadFolders {
+    final home = Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
+    if (home == null || Platform.isIOS || Platform.isAndroid) return const [];
+    return [
+      for (final name in const ['Downloads', 'Téléchargements'])
+        if (Directory(p.join(home, name)).existsSync()) Directory(p.join(home, name)),
+    ];
+  }
+
+  static bool looksLikeTikTokExport(String path) {
+    final name = p.basename(path).toLowerCase();
+    return (name.endsWith('.zip') || name.endsWith('.json') || name.endsWith('.txt')) &&
+        (name.contains('tiktok') || name.contains('user_data'));
+  }
+
+  /// Cherche un nouvel export TikTok (dans [folders], par défaut le dossier
+  /// Téléchargements) et l'importe sans rien demander. Retourne les sons ajoutés.
+  Future<int> scanForTikTokExport({List<Directory>? folders, Duration maxAge = const Duration(days: 30)}) async {
+    if (tiktok == null && folders == null) return 0;
+    final seen = settings.importedExports.toSet();
+    final since = DateTime.now().subtract(maxAge);
+    var added = 0;
+    for (final dir in folders ?? downloadFolders) {
+      List<FileSystemEntity> files;
+      try {
+        files = dir.listSync();
+      } catch (_) {
+        continue;
+      }
+      for (final f in files.whereType<File>()) {
+        if (!looksLikeTikTokExport(f.path)) continue;
+        final stat = f.statSync();
+        final key = '${f.path}|${stat.size}';
+        if (seen.contains(key) || stat.modified.isBefore(since) || stat.size < 100) continue;
+        try {
+          final report = await importTikTokExport(f.path);
+          added += report.sounds;
+        } catch (e) {
+          debugPrint('Export TikTok ${f.path} : $e');
+        }
+        settings.importedExports = [...settings.importedExports, key];
+      }
+    }
+    if (added > 0) {
+      lastError = null;
+      exportImported = added;
+      notifyListeners();
+    }
+    return added;
+  }
+
+  /// Sons ajoutés par le dernier export importé automatiquement (message).
+  int? exportImported;
 
   /// Sons des vidéos favorites ou aimées (quand l'export n'a pas de sons
   /// favoris) : chaque vidéo est lue en arrière-plan et son son ajouté.

@@ -151,6 +151,13 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Source SideStore (mises à jour sur iPhone)
+        run: |
+          IPA=$(ls dist/*-ios-unsigned.ipa 2>/dev/null | head -1)
+          if [ -n "$IPA" ]; then
+            python3 tools/sidestore_source.py "$TAG" "$IPA" "docs/release-notes/$TAG.md" "$GITHUB_REPOSITORY" dist/source.json
+            cat dist/source.json | head -40
+          fi
       - name: Attacher les fichiers à la release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -12,6 +12,7 @@ import '../i18n.dart';
 import '../navigation.dart';
 import '../widgets/common.dart';
 import 'add_screen.dart';
+import 'tiktok_export_screen.dart';
 import 'tiktok_login_screen.dart';
 
 /// Icône Compte (barre du haut) : avatar du premier compte, sinon icône.
@@ -121,6 +122,12 @@ class _AccountTile extends StatelessWidget {
             icon: const Icon(Icons.sync_rounded),
             onPressed: () => service.sync(a),
           ),
+        if (!isYouTube)
+          IconButton(
+            tooltip: context.tr('Mes sons favoris (export TikTok)', 'My favorite sounds (TikTok export)'),
+            icon: const Icon(Icons.library_music_outlined),
+            onPressed: () => TikTokExportScreen.open(context, account: a),
+          ),
         IconButton(
           tooltip: context.tr('Déconnecter', 'Disconnect'),
           icon: const Icon(Icons.logout_rounded),
@@ -208,6 +215,11 @@ Future<void> _connectTikTok(BuildContext context) async {
     final a = await service.connectTikTok(session, profile: profile);
     if (!context.mounted) return;
     final n = service.favoritesOf(a);
+    if (n == 0 && service.needsExport.contains(a.id)) {
+      // Le site ne montre pas les sons favoris : on passe directement par l'export.
+      await TikTokExportScreen.open(context, account: a);
+      return;
+    }
     showSnack(
       context,
       n == 0 && service.needsExport.contains(a.id)
