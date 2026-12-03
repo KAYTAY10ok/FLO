@@ -313,6 +313,24 @@ void main() {
       expect(tiktok.exportRequests, 1);
     });
 
+    test('TikTok : export expiré sans être récupéré → redemandé tout seul', () async {
+      tiktok.noSoundsTab = true;
+      final s = service();
+      final a = await s.connectTikTok('c');
+      await pumpEventQueue(times: 40);
+      expect(tiktok.exportRequests, 1);
+      // 3 jours plus tard : TikTok prépare encore, pas de nouvelle demande.
+      settings.tiktokExportRequestedAt = DateTime.now().subtract(const Duration(days: 3)).millisecondsSinceEpoch;
+      expect(await s.checkExport(), 0);
+      expect(tiktok.exportRequests, 1);
+      // 6 jours sans fichier : il a pu expirer (TikTok le garde ~4 jours) → redemandé.
+      settings.tiktokExportRequestedAt = DateTime.now().subtract(const Duration(days: 6)).millisecondsSinceEpoch;
+      expect(await s.checkExport(), 0);
+      expect(tiktok.exportRequests, 2);
+      expect(DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(settings.tiktokExportRequestedAt)).inMinutes, 0, reason: 'nouvelle attente');
+      expect(s.exportStateOf(a), DataExportState.requested);
+    });
+
     test('TikTok : export à confirmer → état « à récupérer »', () async {
       tiktok.noSoundsTab = true;
       tiktok.exportWaiting = DataExportState.needsUser;

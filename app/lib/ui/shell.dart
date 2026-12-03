@@ -9,10 +9,12 @@ import '../core/accounts_service.dart';
 import '../core/models.dart';
 import '../core/library.dart';
 import '../core/settings.dart';
+import '../platform/incoming_links.dart';
 import '../platform/window_service.dart';
 import '../player/player_controller.dart';
 import 'i18n.dart';
 import 'import_actions.dart';
+import 'link_actions.dart';
 import 'theme.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
@@ -49,6 +51,28 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     context.read<PlayerController>().addListener(_onPlayer);
     context.read<AccountsService>().addListener(_onAccounts);
     WidgetsBinding.instance.addObserver(this);
+    // Liens reçus par « Partager › FLŌ » (y compris celui qui a ouvert l'app).
+    _links = context.read<IncomingLinks>()..addListener(_onLinks);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onLinks());
+  }
+
+  late final IncomingLinks _links;
+  bool _addingLinks = false;
+
+  /// Lien partagé depuis TikTok (ou ailleurs) : ajouté comme un lien collé.
+  Future<void> _onLinks() async {
+    if (_addingLinks || !mounted) return;
+    _addingLinks = true;
+    try {
+      while (mounted && _links.pending.isNotEmpty) {
+        for (final text in _links.take()) {
+          if (!mounted) break;
+          await addLinksText(context, text);
+        }
+      }
+    } finally {
+      _addingLinks = false;
+    }
   }
 
   /// Au retour dans l'app (iPhone) : fichiers reçus via « Ouvrir avec FLŌ » ou
@@ -71,6 +95,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _links.removeListener(_onLinks);
     WidgetsBinding.instance.removeObserver(this);
     _searchFocus.dispose();
     super.dispose();

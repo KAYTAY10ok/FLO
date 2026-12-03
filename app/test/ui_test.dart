@@ -8,6 +8,7 @@ import 'package:flo/core/paths.dart';
 import 'package:flo/core/settings.dart';
 import 'package:flo/core/smart_import.dart';
 import 'package:flo/core/tiktok.dart';
+import 'package:flo/platform/incoming_links.dart';
 import 'package:flo/platform/window_service.dart';
 import 'package:flo/player/player_controller.dart';
 import 'package:flo/ui/app.dart';
@@ -30,10 +31,12 @@ void main() {
   late Library library;
   late PlayerController player;
   late Settings settings;
+  late IncomingLinks links;
 
   Future<Widget> app({bool onboardingDone = true, int tracks = 6}) async {
     SharedPreferences.setMockInitialValues({'onboardingDone': onboardingDone, 'language': 'fr', 'autoAnalyze': false});
     settings = await Settings.load();
+    links = IncomingLinks(native: false);
     root = Directory.systemTemp.createTempSync('flo_ui');
     final db = FloDatabase.inMemory();
     for (var i = 1; i <= tracks; i++) {
@@ -58,6 +61,7 @@ void main() {
       ChangeNotifierProvider.value(value: player),
       ChangeNotifierProvider.value(value: adaptive),
       ChangeNotifierProvider.value(value: WindowService.instance),
+      ChangeNotifierProvider.value(value: links),
       ChangeNotifierProvider.value(value: AnalysisService(library, settings, decoder: (_, _) async => null)),
       ChangeNotifierProvider.value(value: AccountsService(library: library, settings: settings)),
     ], child: const FloApp());
@@ -305,6 +309,28 @@ void main() {
     expect(ownBackdrop, isTrue);
     expect(find.text('Ajouter un compte'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('Partager › FLŌ : le lien reçu est ajouté tout seul', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    final widget = await app();
+    // Comme dans main() : à l'écoute avant runApp, donc avant le navigateur.
+    links.start();
+    addTearDown(links.dispose);
+    await tester.pumpWidget(widget);
+    await tester.pumpAndSettle();
+    // Partage depuis une autre app : texte + lien, comme TikTok l'envoie.
+    const shared = 'Regarde ça https://www.youtube.com/watch?v=abcdefghijk';
+    final message = const JSONMethodCodec().encodeMethodCall(
+        MethodCall('pushRouteInformation', {'location': 'flo://add?text=${Uri.encodeQueryComponent(shared)}'}));
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage('flutter/navigation', message, (_) {});
+    await tester.pumpAndSettle();
+    expect(library.finds.map((f) => f.url), contains('https://www.youtube.com/watch?v=abcdefghijk'));
+    expect(find.text('Lien ajouté à « À trouver »'), findsOneWidget);
+    expect(links.pending, isEmpty);
+    // Le même partage reçu en double (canal natif + lien profond) : ajouté une fois.
+    links.receive('flo://add?text=${Uri.encodeQueryComponent(shared)}');
+    expect(links.pending, isEmpty);
+  });
 
   testWidgets('iPhone : sons favoris TikTok, écoute en ligne et curseur hors ligne', (tester) async {
     await setSize(tester, const Size(390, 844));

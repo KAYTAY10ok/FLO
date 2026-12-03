@@ -281,8 +281,15 @@ class AccountsService extends ChangeNotifier {
     try {
       final (path, state) = await bridge.downloadDataExport(session, p.join(library.paths.support.path, 'exports'));
       if (path == null) {
-        exportState[a.id] = state ?? DataExportState.pending;
+        final waiting = state ?? DataExportState.pending;
+        exportState[a.id] = waiting;
         notifyListeners();
+        // TikTok ne garde le fichier que quelques jours (~4) : toujours rien
+        // après 5 jours, il a pu expirer sans être récupéré → nouvelle demande
+        // (sans effet si TikTok le prépare encore).
+        if (waiting == DataExportState.pending && DateTime.now().difference(requested) > const Duration(days: 5)) {
+          await requestExport(a);
+        }
         return 0;
       }
       final report = await importTikTokExport(path, into: a);

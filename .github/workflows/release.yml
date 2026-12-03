@@ -138,6 +138,8 @@ jobs:
           exit 1
       - name: Paquet IPA
         run: |
+          # Extension « Partager › FLŌ » bien intégrée à l'app.
+          test -f build/ios/iphoneos/Runner.app/PlugIns/ShareExtension.appex/ShareExtension
           mkdir -p ../dist/Payload
           cp -R build/ios/iphoneos/Runner.app ../dist/Payload/
           V=${TAG#v}

@@ -13,6 +13,7 @@ import 'core/library.dart';
 import 'core/paths.dart';
 import 'core/settings.dart';
 import 'platform/google_sign_in.dart';
+import 'platform/incoming_links.dart';
 import 'platform/system_media.dart';
 import 'platform/tiktok_web.dart';
 import 'platform/tray_service.dart';
@@ -25,6 +26,9 @@ import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Liens partagés depuis TikTok (« Partager › FLŌ ») : écoutés dès le
+  // départ, y compris celui qui ouvre l'app.
+  IncomingLinks.instance.start();
   MediaKit.ensureInitialized();
   await WindowService.instance.init();
 
@@ -75,6 +79,7 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: analysis),
       ChangeNotifierProvider.value(value: accounts),
       ChangeNotifierProvider.value(value: WindowService.instance),
+      ChangeNotifierProvider.value(value: IncomingLinks.instance),
     ],
     child: const FloApp(),
   ));

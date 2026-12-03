@@ -28,6 +28,12 @@ Future<void> addLinksFlow(BuildContext context) async {
     );
     text = typed ?? '';
   }
+  if (!context.mounted) return;
+  await addLinksText(context, text);
+}
+
+/// Ajoute les liens d'un texte (collé, ou reçu par « Partager › FLŌ »).
+Future<void> addLinksText(BuildContext context, String text) async {
   if (extractUrls(text).isEmpty || !context.mounted) return;
   final service = context.read<AccountsService>();
   final player = context.read<PlayerController>();
