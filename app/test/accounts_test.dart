@@ -26,7 +26,7 @@ Future<(int, String)> fakeGoogle(String method, Uri uri, {Map<String, String>? h
   }
   if (headers?['Authorization'] == 'Bearer EXPIRE') return (401, jsonEncode({'error': {'message': 'Invalid Credentials'}}));
   if (uri.path.endsWith('/channels')) {
-    return (200, jsonEncode({'items': [{'snippet': {'title': 'Gab', 'thumbnails': {'default': {'url': 'https://yt3/avatar.jpg'}}}}]}));
+    return (200, jsonEncode({'items': [{'snippet': {'title': 'Demo', 'thumbnails': {'default': {'url': 'https://yt3/avatar.jpg'}}}}]}));
   }
   if (uri.path.endsWith('/videos')) {
     final page2 = uri.queryParameters['pageToken'] == 'P2';
@@ -77,7 +77,7 @@ class FakeTikTok extends TikTokBridge {
   Future<TikTokProfile> profile(String session) async {
     sessions.add(session);
     if (session == 'expiree') throw TikTokException('Session TikTok expirée', sessionExpired: true);
-    return const TikTokProfile(uniqueId: 'gab', nickname: 'Gab', avatar: 'https://p16/gab.jpeg');
+    return const TikTokProfile(uniqueId: 'demo', nickname: 'Demo', avatar: 'https://p16/demo.jpeg');
   }
 
   @override
@@ -125,7 +125,7 @@ void main() {
 
     test('profil et vidéos aimées (pagination, titres nettoyés, miniatures)', () async {
       final t = YouTubeTokens(accessToken: 'A1', refreshToken: 'R1', expiresAt: DateTime.now().add(const Duration(hours: 1)));
-      expect(await client().profile(t), ('Gab', 'https://yt3/avatar.jpg'));
+      expect(await client().profile(t), ('Demo', 'https://yt3/avatar.jpg'));
       final liked = await client().likedVideos(t, accountId: 7);
       expect(liked.map((e) => e.title), ['Lune Rouge - Nuit Bleue', 'Été Indien (Slowed) — Lune Rouge', 'Ambre — Sora']);
       expect(liked.first.url, 'https://www.youtube.com/watch?v=v1');
@@ -197,7 +197,7 @@ void main() {
     test('connexion YouTube : compte créé, favoris proposés avec nom et image', () async {
       final s = service();
       final a = await s.connectYouTube();
-      expect(a.name, 'Gab');
+      expect(a.name, 'Demo');
       expect(a.avatar, 'https://yt3/avatar.jpg');
       final sug = s.suggestions(accountId: a.id);
       expect(sug.length, 3);
@@ -207,9 +207,9 @@ void main() {
 
     test('TikTok : connexion dans l\'app, sons favoris en ligne avec image', () async {
       final s = service();
-      final a = await s.connectTikTok('cookies-gab');
-      expect(a.name, '@gab');
-      expect(a.avatar, 'https://p16/gab.jpeg');
+      final a = await s.connectTikTok('cookies-demo');
+      expect(a.name, '@demo');
+      expect(a.avatar, 'https://p16/demo.jpeg');
       final sounds = s.soundsOf(a);
       expect(sounds.map((t) => t.title), ['Son 0', 'Nuit Bleue (Slowed)', 'Son 2', 'Son 3'], reason: 'ordre des favoris');
       expect(sounds.first.artist, 'créateur0');
@@ -217,12 +217,12 @@ void main() {
       expect(sounds.every((t) => t.artwork != null), isTrue, reason: 'photo de l\'auteur du son');
       expect(library.playable(sounds.first), 'https://sf16.tiktokcdn.com/obj/son0.mp3');
       expect(library.missingFiles(), isEmpty, reason: 'un son en ligne n\'est pas un fichier manquant');
-      expect(library.playlists.single.name, 'Favoris TikTok · @gab');
+      expect(library.playlists.single.name, 'Favoris TikTok · @demo');
       expect(library.playlists.single.trackIds, sounds.map((t) => t.id).toList());
       expect(s.favoritesOf(a), 4);
       // La session est gardée pour les synchronisations suivantes.
       await s.sync(a);
-      expect(tiktok.sessions.last, 'cookies-gab');
+      expect(tiktok.sessions.last, 'cookies-demo');
     });
 
     test('TikTok : resynchronisation (son retiré des favoris) et même compte reconnecté', () async {
@@ -374,7 +374,7 @@ void main() {
       expect(sounds.first.artist, 'ami');
       expect(sounds.first.artwork, isNotNull);
       expect(library.playable(sounds.last), 'https://sf16.tiktokcdn.com/obj/lien7000000001.mp3');
-      expect(library.playlists.single.name, 'Favoris TikTok · @gab');
+      expect(library.playlists.single.name, 'Favoris TikTok · @demo');
     });
 
     test('téléchargement refusé (lien expiré) : lien relu puis second essai réussi', () async {
