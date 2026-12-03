@@ -72,7 +72,7 @@ void main() {
   });
 
   test('Égaliseur personnalisé', () {
-    final f = AudioFilters.build(eq: EqPreset.custom, normalize: false, limiter: false, custom: [3, 0, -2.5, 0, 6]);
+    final f = AudioFilters.build(eq: EqPreset.custom, custom: [3, 0, -2.5, 0, 6]);
     expect(f, contains('equalizer=f=60:t=o:w=1.5:g=3.0'));
     expect(f, contains('equalizer=f=910:t=o:w=1.5:g=-2.5'));
     expect(f, isNot(contains('f=230')));

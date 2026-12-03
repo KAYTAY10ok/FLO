@@ -36,6 +36,10 @@ class PlayerController extends ChangeNotifier {
       _subs.add(d.errorStream.listen((e) => _onError(i, e)));
     }
     _filters = _currentFilters();
+    _normalize = settings.normalize;
+    for (final d in _decks) {
+      d.setNormalize(settings.normalize);
+    }
     settings.addListener(_onSettings);
     library.addListener(_onLibrary);
   }
@@ -274,7 +278,8 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  double get _effectiveVolume => settings.volume * _sleepFactor;
+  double get _effectiveVolume =>
+      settings.volume * _sleepFactor * AudioFilters.headroom(eq: settings.eqPreset, custom: settings.customEq, limiter: settings.limiter);
 
   // -------------------------------------------------------------- Interne
 
@@ -642,8 +647,9 @@ class PlayerController extends ChangeNotifier {
     return scored.take(count).map((e) => e.$1).toList();
   }
 
-  String _currentFilters() =>
-      AudioFilters.build(eq: settings.eqPreset, normalize: settings.normalize, limiter: settings.limiter, custom: settings.customEq);
+  String _currentFilters() => AudioFilters.build(eq: settings.eqPreset, custom: settings.customEq);
+
+  bool? _normalize;
 
   void _onSettings() {
     final f = _currentFilters();
@@ -651,6 +657,13 @@ class PlayerController extends ChangeNotifier {
       _filters = f;
       for (final d in _decks) {
         d.setFilters(f);
+      }
+      if (!isCrossfading && _current != null) _deck.setVolume(_effectiveVolume);
+    }
+    if (_normalize != settings.normalize) {
+      _normalize = settings.normalize;
+      for (final d in _decks) {
+        d.setNormalize(settings.normalize);
       }
     }
     _invalidatePrepared();

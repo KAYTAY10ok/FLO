@@ -55,6 +55,10 @@ class FakeDeck implements Deck {
     position = Duration.zero;
   }
 
+  bool normalize = false;
+  @override
+  Future<void> setNormalize(bool on) async => normalize = on;
+
   @override
   Future<void> play() async => playing = true;
   @override

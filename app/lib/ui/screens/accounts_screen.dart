@@ -208,7 +208,14 @@ Future<void> _connectTikTok(BuildContext context) async {
     final a = await service.connectTikTok(session, profile: profile);
     if (!context.mounted) return;
     final n = service.favoritesOf(a);
-    showSnack(context, context.tr('${a.name} : $n son(s) favori(s) prêts à écouter', '${a.name}: $n favorite sound(s) ready to play'));
+    showSnack(
+      context,
+      n == 0 && service.needsExport.contains(a.id)
+          // Le site TikTok ne montre pas les sons favoris : l'export les contient.
+          ? context.tr('${a.name} connecté. TikTok ne montre pas tes sons favoris sur son site : importe ton export TikTok (onglet Ajouter).',
+              '${a.name} connected. TikTok doesn\'t show your favorite sounds on its site: import your TikTok export (Add tab).')
+          : context.tr('${a.name} : $n son(s) favori(s) prêts à écouter', '${a.name}: $n favorite sound(s) ready to play'),
+    );
     pushPage(context, AddScreen(accountId: a.id));
   } catch (e) {
     if (context.mounted) showSnack(context, context.tr('TikTok : $e', 'TikTok: $e'));
