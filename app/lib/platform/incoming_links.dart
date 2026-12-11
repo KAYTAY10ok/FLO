@@ -4,14 +4,15 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Liens envoyés à FLŌ depuis une autre app : TikTok (ou YouTube, Safari…)
-/// › Partager › FLŌ. L'extension de partage ouvre `flo://add?text=…` ; le
-/// lien est gardé ici jusqu'à ce que l'écran principal l'ajoute, comme un
-/// lien collé (son TikTok jouable, nom, image).
+/// › Partager › FLŌ. Le lien est gardé ici jusqu'à ce que la boîte d'envoi
+/// ([ShareInbox]) l'ajoute en arrière-plan.
 ///
-/// Deux chemins de réception, pour ne rien perdre au démarrage :
-/// - le canal `flo/links` (iPhone) : le lien est gardé côté natif dès
-///   l'ouverture de l'app, puis lu ici ;
-/// - le lien profond de Flutter (`pushRouteInformation`), en secours.
+/// Chemins de réception (iPhone), pour ne rien perdre :
+/// - boîte partagée avec l'extension (on reste sur TikTok) : lue par le
+///   canal `flo/links` (`flo://add?text=…&via=inbox`) dès que FLŌ tourne ;
+/// - FLŌ ouvert par l'extension (`flo://add?text=…`), en secours : lien
+///   gardé côté natif dès l'ouverture, puis lu ici ;
+/// - le lien profond de Flutter (`pushRouteInformation`), en dernier recours.
 class IncomingLinks extends ChangeNotifier with WidgetsBindingObserver {
   IncomingLinks({MethodChannel? channel, bool? native})
       : _channel = channel ?? const MethodChannel('flo/links'),
@@ -29,6 +30,10 @@ class IncomingLinks extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Liens reçus, pas encore ajoutés.
   List<String> get pending => List.unmodifiable(_pending);
+
+  /// FLŌ a été ouvert par l'extension (secours quand elle ne peut pas lui
+  /// passer le lien en restant sur TikTok) : écran « Envoyé » à montrer.
+  bool openedByShare = false;
 
   /// Lien reçu (`flo://add?text=…`) → texte à ajouter, sinon null.
   static String? textOf(String raw) {
@@ -71,16 +76,73 @@ class IncomingLinks extends ChangeNotifier with WidgetsBindingObserver {
   /// reçu deux fois de suite (canal natif et lien profond) n'est ajouté
   /// qu'une fois.
   bool receive(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    // Fichier reçu (« Ouvrir avec FLŌ ») : export TikTok, sauvegarde, musique.
+    if (uri != null && uri.scheme == 'file') {
+      _files.add(uri.toFilePath());
+      notifyListeners();
+      return true;
+    }
     final text = textOf(raw);
     if (text == null) return false;
     final now = DateTime.now();
-    final last = _seen[raw];
-    _seen[raw] = now;
+    // Même partage reçu par deux chemins : comparé sans « via ».
+    final key = text;
+    final last = _seen[key];
+    _seen[key] = now;
     if (last == null || now.difference(last) > const Duration(seconds: 20)) {
       _pending.add(text);
+      // « via=inbox » : passé sans ouvrir FLŌ (on est resté sur TikTok).
+      if (Uri.tryParse(raw.trim())?.queryParameters['via'] != 'inbox') openedByShare = true;
       notifyListeners();
     }
     return true;
+  }
+
+  /// Notification système (iPhone), pour un envoi ajouté pendant que FLŌ
+  /// est en arrière-plan.
+  Future<void> notify(String title, String body) async {
+    if (!_native) return;
+    try {
+      await _channel.invokeMethod<void>('notify', {'title': title, 'body': body});
+    } on MissingPluginException {
+      // Pas de notifications natives ici.
+    } on PlatformException catch (e) {
+      debugPrint('Notification : $e');
+    }
+  }
+
+  /// Demande l'autorisation d'afficher des notifications (une fois).
+  Future<void> requestNotifications() async {
+    if (!_native) return;
+    try {
+      await _channel.invokeMethod<void>('requestNotifications');
+    } on MissingPluginException {
+      // Pas de notifications natives ici.
+    } on PlatformException catch (e) {
+      debugPrint('Notifications : $e');
+    }
+  }
+
+  /// Confie chaque lien reçu (maintenant et plus tard) à [add].
+  void forward(void Function(String text) add) {
+    void drain() {
+      for (final text in take()) {
+        add(text);
+      }
+    }
+
+    addListener(drain);
+    drain();
+  }
+
+  final _files = <String>[];
+
+  /// Prend les fichiers reçus pour les importer.
+  List<String> takeFiles() {
+    final out = List<String>.of(_files);
+    _files.clear();
+    return out;
   }
 
   /// Prend les liens reçus pour les ajouter.

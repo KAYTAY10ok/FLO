@@ -125,12 +125,20 @@ class TrackTile extends StatelessWidget {
   }
 }
 
+/// Ouvre un lien dans son app (TikTok, YouTube) ou le navigateur.
+Future<void> openExternal(BuildContext context, String url) async {
+  final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication).catchError((_) => false);
+  if (!ok && context.mounted) showSnack(context, context.tr('Impossible d\'ouvrir le lien', 'Couldn\'t open the link'));
+}
+
 /// Menu d'actions d'un titre (feuille en bas sur mobile, menu contextuel sur ordinateur).
 Future<void> showTrackMenu(BuildContext context, Track track, {Offset? position, int? playlistId, int? playlistIndex}) async {
   final player = context.read<PlayerController>();
   final library = context.read<Library>();
   final fresh = library.byId(track.id) ?? track;
   final cloud = library.isCloud(fresh);
+  final soundPage = library.soundPageOf(fresh.id);
+  final origin = library.originOf(fresh.id);
   final actions = <(IconData, String, VoidCallback)>[
     // Son en ligne : télécharger pour l'écoute hors ligne, en premier.
     if (cloud)
@@ -138,10 +146,11 @@ Future<void> showTrackMenu(BuildContext context, Track track, {Offset? position,
         context.read<AccountsService>().downloadSounds([fresh]);
         showSnack(context, context.tr('Téléchargement de « ${fresh.title} »…', 'Downloading “${fresh.title}”…'));
       }),
-    if (cloud && library.cloudOf(fresh.id)?.pageUrl != null)
-      (Icons.open_in_new_rounded, context.tr('Ouvrir dans TikTok', 'Open in TikTok'), () {
-        launchUrl(Uri.parse(library.cloudOf(fresh.id)!.pageUrl!), mode: LaunchMode.externalApplication);
-      }),
+    // D'où vient le son, téléchargé ou non : le son et la vidéo sur TikTok.
+    if (soundPage != null)
+      (Icons.graphic_eq_rounded, context.tr('Ouvrir le son dans TikTok', 'Open sound in TikTok'), () => openExternal(context, soundPage)),
+    if (origin != null)
+      (Icons.smart_display_rounded, context.tr('Vidéo d\'origine', 'Original video'), () => openExternal(context, origin)),
     (Icons.playlist_play_rounded, context.tr('Lire ensuite', 'Play next'), () {
       player.playNext([fresh]);
       showSnack(context, context.tr('Lu ensuite', 'Playing next'));

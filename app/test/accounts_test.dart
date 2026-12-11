@@ -7,6 +7,7 @@ import 'package:flo/core/downloader.dart';
 import 'package:flo/core/library.dart';
 import 'package:flo/core/paths.dart';
 import 'package:flo/core/settings.dart';
+import 'package:flo/core/share_inbox.dart';
 import 'package:flo/core/smart_import.dart';
 import 'package:flo/core/tiktok.dart';
 import 'package:flo/core/youtube.dart';
@@ -59,6 +60,9 @@ class FakeTikTok extends TikTokBridge {
       ),
   ];
   final sessions = <String>[];
+
+  /// Pas de réseau : les pages TikTok ne se chargent pas.
+  bool offline = false;
   bool noSoundsTab = false;
   TikTokProfile me = const TikTokProfile(uniqueId: 'demo', nickname: 'Demo', avatar: 'https://p16/demo.jpeg');
   TikTokProfile? publicInfo;
@@ -107,8 +111,9 @@ class FakeTikTok extends TikTokBridge {
   }
 
   @override
-  Future<TikTokSound?> soundFromLink(String session, String url) async {
+  Future<TikTokSound?> soundFromLink(String session, String url, {bool urgent = false}) async {
     links.add(url);
+    if (offline) throw TikTokException('TikTok injoignable : hors connexion');
     if (url.contains('introuvable')) return null;
     final id = soundIdFromUrl(url) ?? RegExp(r'(\d{6,})').firstMatch(url)?.group(1) ?? '9999';
     return TikTokSound(id: id, title: 'Lien partagé $id', author: 'ami', playUrl: 'https://sf16.tiktokcdn.com/obj/lien$id.mp3', cover: 'https://p/$id.jpeg');
@@ -222,6 +227,69 @@ void main() {
       expect(sug.length, 3);
       expect(sug.first.thumbnail, isNotNull);
       expect(s.favoritesOf(a), 3);
+    });
+
+    Future<void> settle(AccountsService s) async {
+      for (var i = 0; i < 50 && (s.cloudQueued > 0 || s.cloudDownloads.isNotEmpty); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    test('Partager › FLŌ : son rangé en tête de « Envoyés à FLŌ » et téléchargé, sans écran', () async {
+      final s = service();
+      final notes = <ShareResult>[];
+      final inbox = ShareInbox(accounts: s, settings: settings, notify: (r) async => notes.add(r));
+      inbox.add('Regarde ce son https://www.tiktok.com/@ami/video/7300000000000000001');
+      await inbox.run();
+      await settle(s);
+      final sent = library.playlists.singleWhere((pl) => pl.name == AccountsService.sentPlaylist);
+      final first = library.byId(sent.trackIds.single)!;
+      expect(first.title, 'Lien partagé 7300000000000000001');
+      expect(notes.single.ok, isTrue);
+      expect(notes.single.message(), '« Lien partagé 7300000000000000001 » ajouté à Envoyés à FLŌ');
+      expect(settings.shareQueue, isEmpty);
+      expect(tiktok.links.single, contains('7300000000000000001'));
+      expect(downloads.map((d) => d.$1), contains('https://sf16.tiktokcdn.com/obj/lien7300000000000000001.mp3'), reason: 'gardé hors ligne');
+      expect(library.isCloud(library.byId(first.id)!), isFalse, reason: 'fichier local après téléchargement');
+      // Deuxième envoi : en tête, le premier juste après.
+      inbox.add('https://www.tiktok.com/@ami/video/7300000000000000002');
+      await inbox.run();
+      final again = library.playlists.singleWhere((pl) => pl.name == AccountsService.sentPlaylist);
+      expect(again.trackIds.length, 2);
+      expect(library.byId(again.trackIds.first)!.title, 'Lien partagé 7300000000000000002');
+      expect(again.trackIds.last, first.id);
+    });
+
+    test('Partager › FLŌ sans réseau : gardé en attente, ajouté au retour du réseau, même après fermeture', () async {
+      final s = service();
+      tiktok.offline = true;
+      final notes = <ShareResult>[];
+      final inbox = ShareInbox(accounts: s, settings: settings, notify: (r) async => notes.add(r));
+      inbox.add('https://vm.tiktok.com/ZM7300000000003/');
+      await inbox.run();
+      expect(notes.single.later, isTrue);
+      expect(notes.single.message(), 'Pas de connexion : FLŌ ajoutera le son plus tard');
+      expect(settings.shareQueue, ['https://vm.tiktok.com/ZM7300000000003/'], reason: 'pas perdu');
+      // FLŌ fermé puis rouvert, réseau revenu : l'envoi est repris tout seul.
+      tiktok.offline = false;
+      final reopened = ShareInbox(accounts: s, settings: settings, notify: (r) async => notes.add(r));
+      expect(reopened.waiting, 1);
+      await reopened.run();
+      expect(notes.last.ok, isTrue);
+      expect(settings.shareQueue, isEmpty);
+      expect(library.playlists.where((pl) => pl.name == AccountsService.sentPlaylist).single.trackIds, hasLength(1));
+    });
+
+    test('Partager › FLŌ : lien sans son → « À trouver », pas d\'essais sans fin', () async {
+      final s = service();
+      final inbox = ShareInbox(accounts: s, settings: settings);
+      inbox.add('https://www.tiktok.com/@ami/video/introuvable');
+      await inbox.run();
+      expect(inbox.last!.ok, isFalse);
+      expect(inbox.last!.later, isFalse);
+      expect(inbox.last!.message(), 'Son introuvable : lien gardé dans « À trouver »');
+      expect(settings.shareQueue, isEmpty);
+      expect(library.finds.map((f) => f.url), contains('https://www.tiktok.com/@ami/video/introuvable'));
     });
 
     test('TikTok : connexion dans l\'app, sons favoris en ligne avec image', () async {
@@ -653,6 +721,84 @@ void main() {
       expect(library.needsDetails(library.byId(after.last.id)!), isFalse);
     });
 
+    test('réimport d\'un export plus grand : seuls les nouveaux sons sont ajoutés, rien n\'est perdu', () async {
+      final s = service();
+      File exportOf(int n, String name) => File('${root.path}/$name.json')
+        ..writeAsStringSync(jsonEncode({
+          'Likes and Favorites': {
+            'Favorite Sounds': {
+              'FavoriteSoundList': [
+                for (var i = 0; i < n; i++)
+                  {'Date': DateTime(2026, 1, 1).add(Duration(minutes: i)).toString().substring(0, 19), 'Link': 'https://m.tiktok.com/h5/share/music/${7000000000000000000 + i}.html'},
+                {'Date': '2026-01-01 00:00:00', 'Link': 'https://vm.tiktok.com/ZMcourt/'},
+              ],
+            },
+          },
+        }));
+      await s.importTikTokExport(exportOf(1800, 'ancien').path);
+      await pumpEventQueue(times: 200);
+      final a = s.accounts.single;
+      expect(s.soundsOf(a).length, 1801);
+      // Un son déjà complété (nom, audio) et téléchargé avant le réimport.
+      final known = s.soundsOf(a).firstWhere((t) => !library.needsDetails(t));
+      final named = known.title;
+      final before = library.tracks.length;
+      final shortReads = tiktok.links.where((l) => l.contains('ZMcourt')).length;
+      expect(shortReads, 1);
+
+      final r = await s.importTikTokExport(exportOf(2000, 'nouveau').path);
+      await pumpEventQueue(times: 200);
+      expect(r.sounds, 2001);
+      expect(library.tracks.length - before, 200, reason: 'seuls les 200 nouveaux sons');
+      expect(s.soundsOf(a).length, 2001);
+      expect(library.byId(known.id)!.title, named, reason: 'détails gardés');
+      expect(library.cloudOf(known.id)!.url, isNotNull, reason: 'lien audio gardé');
+      expect(tiktok.links.where((l) => l.contains('ZMcourt')).length, 1, reason: 'lien court déjà lu : pas relu');
+      expect(s.soundsOf(a).first.title, isNot('Son TikTok'), reason: 'les plus récents (nouveaux) en tête, complétés');
+    });
+
+    test('lien repartagé : le son est retrouvé tout de suite, sans relire TikTok', () async {
+      final s = service();
+      const url = 'https://www.tiktok.com/@ami/video/7311111111111111111?is_from_webapp=1&_t=abc';
+      final first = (await s.addLinks(url)).single.track!;
+      final reads = tiktok.links.length;
+      final again = await s.addLinks('https://www.tiktok.com/@ami/video/7311111111111111111?_t=autre');
+      expect(again.single.track!.id, first.id);
+      expect(tiktok.links.length, reads);
+      expect(library.db.linksOf(first.id), ['https://www.tiktok.com/@ami/video/7311111111111111111']);
+
+      // Options du son : le son et la vidéo d'origine, même une fois téléchargé.
+      expect(library.originOf(first.id), 'https://www.tiktok.com/@ami/video/7311111111111111111');
+      expect(library.soundPageOf(first.id), isNotNull);
+      s.downloadSounds([first]);
+      await pumpEventQueue();
+      while (s.cloudQueued > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      final local = library.byId(first.id)!;
+      expect(library.isCloud(local), isFalse);
+      expect(library.originOf(local.id), 'https://www.tiktok.com/@ami/video/7311111111111111111');
+      expect(library.soundPageOf(local.id), isNotNull);
+    });
+
+    test('son venu d\'un export (sans page) : lien du son reconstitué', () async {
+      final s = service();
+      final export = File('${root.path}/un.json')
+        ..writeAsStringSync(jsonEncode({
+          'Likes and Favorites': {
+            'Favorite Sounds': {
+              'FavoriteSoundList': [
+                {'Date': '2026-11-02 10:00:00', 'Link': 'https://m.tiktok.com/h5/share/music/7000000000000000042.html'},
+              ],
+            },
+          },
+        }));
+      await s.importTikTokExport(export.path);
+      final t = s.soundsOf(s.accounts.single).single;
+      expect(library.soundPageOf(t.id), contains('7000000000000000042'));
+      expect(library.originOf(t.id), isNull);
+    });
+
     test('sons TikTok hors ligne automatiquement : les N plus récents après la synchronisation', () async {
       settings.tiktokOffline = 2;
       final s = service();
@@ -773,7 +919,7 @@ class FakeRefusing extends TikTokBridge {
   Future<List<TikTokSound>> favoriteSounds(String session, TikTokProfile who, {int? max, void Function(int count)? progress}) =>
       inner.favoriteSounds(session, who, max: max, progress: progress);
   @override
-  Future<TikTokSound?> soundFromLink(String session, String url) async =>
+  Future<TikTokSound?> soundFromLink(String session, String url, {bool urgent = false}) async =>
       const TikTokSound(id: '7000000004', title: 'Refusé', playUrl: 'https://sf/refuse2.mp3');
   @override
   Future<List<int>?> fetchInPage(String session, String url) => inner.fetchInPage(session, url);

@@ -9,6 +9,7 @@ import 'package:flo/core/database.dart';
 import 'package:flo/core/library.dart';
 import 'package:flo/core/paths.dart';
 import 'package:flo/core/settings.dart';
+import 'package:flo/core/share_inbox.dart';
 import 'package:flo/core/smart_import.dart';
 import 'package:flo/core/tiktok.dart';
 import 'package:flo/platform/incoming_links.dart';
@@ -108,6 +109,7 @@ void main() {
       ChangeNotifierProvider.value(value: links),
       ChangeNotifierProvider.value(value: AnalysisService(library, settings, decoder: (_, _) async => null)),
       ChangeNotifierProvider.value(value: accounts),
+      ChangeNotifierProvider.value(value: ShareInbox(accounts: accounts, settings: settings)),
     ], child: const FloApp());
   }
 

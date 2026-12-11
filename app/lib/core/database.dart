@@ -18,7 +18,7 @@ class FloDatabase {
   factory FloDatabase.inMemory() => FloDatabase._(sqlite3.openInMemory());
 
   final Database _db;
-  static const schemaVersion = 5;
+  static const schemaVersion = 7;
 
   void dispose() => _db.close();
 
@@ -189,6 +189,19 @@ class FloDatabase {
         );
         CREATE UNIQUE INDEX cloud_remote ON cloud_tracks(platform, remote_id);
         PRAGMA user_version = 6;
+      ''');
+    }
+    if (v < 7) {
+      // Liens déjà lus (vidéo ou son partagé, lien court) → son obtenu :
+      // un lien repartagé ou réimporté n'est plus relu sur TikTok.
+      _db.execute('''
+        CREATE TABLE links (
+          url TEXT PRIMARY KEY,
+          track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+          added_at INTEGER NOT NULL
+        );
+        CREATE INDEX links_track ON links(track_id);
+        PRAGMA user_version = 7;
       ''');
     }
   }
@@ -467,6 +480,24 @@ class FloDatabase {
             position: r['position'] as int,
           ),
       };
+
+  /// Son déjà obtenu à partir de ce lien (null s'il n'a jamais été lu).
+  int? linkedTrack(String url) {
+    final rs = _db.select('SELECT track_id FROM links WHERE url = ?', [url]);
+    return rs.isEmpty ? null : rs.first['track_id'] as int;
+  }
+
+  void rememberLink(String url, int trackId) => _db.execute(
+      'INSERT OR REPLACE INTO links (url, track_id, added_at) VALUES (?, ?, ?)', [url, trackId, DateTime.now().millisecondsSinceEpoch]);
+
+  /// Liens d'où vient ce son (partagés, lus ou trouvés), du plus récent au plus ancien.
+  List<String> linksOf(int trackId) => [
+        for (final r in _db.select('''
+          SELECT url, added_at FROM links WHERE track_id = ?
+          UNION SELECT url, added_at FROM finds WHERE track_id = ?
+          ORDER BY added_at DESC''', [trackId, trackId]))
+          r['url'] as String
+      ];
 
   int? cloudTrackId(String platform, String remoteId) {
     final rs = _db.select('SELECT track_id FROM cloud_tracks WHERE platform = ? AND remote_id = ?', [platform, remoteId]);

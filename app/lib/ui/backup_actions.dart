@@ -106,10 +106,15 @@ Future<void> createFullBackup(BuildContext context) async {
 /// Restaure une sauvegarde : complète (.flo, appliquée au redémarrage) ou
 /// légère (.json : favoris, playlists, compteurs).
 Future<void> restoreBackupFlow(BuildContext context) async {
-  final library = context.read<Library>();
   final files = await FilePicker.pickFiles(type: FileType.any);
   final path = files.firstOrNull?.path;
   if (path == null || !context.mounted) return;
+  await restoreBackupFile(context, path);
+}
+
+/// Restaure la sauvegarde [path] (choisie, ou reçue par « Ouvrir avec FLŌ »).
+Future<void> restoreBackupFile(BuildContext context, String path) async {
+  final library = context.read<Library>();
   if (p.extension(path).toLowerCase() == '.json') {
     try {
       final n = await library.importJson(await File(path).readAsString());

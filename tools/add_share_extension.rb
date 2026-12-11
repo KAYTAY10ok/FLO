@@ -10,11 +10,10 @@ project_path = File.expand_path('../app/ios/Runner.xcodeproj', __dir__)
 project = Xcodeproj::Project.open(project_path)
 runner = project.targets.find { |t| t.name == 'Runner' }
 abort 'Cible Runner introuvable' unless runner
-if project.targets.any? { |t| t.name == 'ShareExtension' }
+ext = project.targets.find { |t| t.name == 'ShareExtension' }
+if ext
   puts 'ShareExtension déjà présente'
-  exit 0
-end
-
+else
 ext = project.new_target(:app_extension, 'ShareExtension', :ios, '15.0', nil, :swift)
 # Swift lie Foundation et UIKit tout seul : pas de référence à un SDK précis.
 ext.frameworks_build_phase.files.dup.each do |f|
@@ -61,6 +60,19 @@ file.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] }
 runner.build_phases.delete(embed)
 thin = runner.build_phases.index { |p| p.respond_to?(:name) && p.name == 'Thin Binary' } || runner.build_phases.size
 runner.build_phases.insert(thin, embed)
+puts 'ShareExtension ajoutée'
+end
+
+# Boîte d'envoi partagée (Shared/FloInbox.swift), compilée dans l'app et
+# dans l'extension : même format des deux côtés.
+shared = project.main_group.children.find { |g| g.display_name == 'Shared' } ||
+         project.main_group.new_group('Shared', 'Shared')
+inbox = shared.files.find { |f| f.path == 'FloInbox.swift' } || shared.new_file('FloInbox.swift')
+[runner, ext].each do |target|
+  next if target.source_build_phase.files_references.include?(inbox)
+  target.add_file_references([inbox])
+  puts "FloInbox.swift ajouté à #{target.name}"
+end
 
 project.save
 
@@ -70,4 +82,3 @@ text = File.read(pbx)
 text.gsub!('/* XCLocalSwiftPackageReference "FlutterGeneratedPluginSwiftPackage" */',
            '/* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */')
 File.write(pbx, text)
-puts 'ShareExtension ajoutée'

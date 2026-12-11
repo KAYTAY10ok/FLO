@@ -443,7 +443,9 @@ class _ExportCard extends StatelessWidget {
 
 /// Importe l'export TikTok (ZIP ou JSON) : sons favoris du compte.
 Future<void> importFavoriteSounds(BuildContext context, Account? a) async {
-  final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['zip', 'json', 'txt']);
+  // Tout type de fichier : sur iPhone, un filtre par extension grise parfois
+  // le ZIP de l'export. Le contenu est vérifié ensuite.
+  final files = await FilePicker.pickFiles(type: FileType.any);
   final path = files.firstOrNull?.path;
   if (path == null || !context.mounted) return;
   await importTikTokExportFile(context, path, into: a);

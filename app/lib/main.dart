@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -13,6 +14,7 @@ import 'core/downloader.dart';
 import 'core/library.dart';
 import 'core/paths.dart';
 import 'core/settings.dart';
+import 'core/share_inbox.dart';
 import 'platform/google_sign_in.dart';
 import 'platform/incoming_links.dart';
 import 'platform/system_media.dart';
@@ -78,6 +80,22 @@ Future<void> main() async {
   player.prepareSource = accounts.audioFor;
   library.trimCloudCache();
 
+  // Envois à FLŌ (TikTok › Partager › FLŌ, liens collés) : ajoutés en
+  // arrière-plan, sans écran à attendre ; notification si FLŌ n'est pas à l'écran.
+  final links = IncomingLinks.instance;
+  final inbox = ShareInbox(
+    accounts: accounts,
+    settings: settings,
+    notify: (r) async {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) return;
+      await links.notify('FLŌ', r.message(english: FloLanguage.resolve(settings.language) == 'en'));
+    },
+  );
+  links.forward(inbox.add);
+  // Envois restés en attente (FLŌ fermé pendant l'ajout, pas de réseau).
+  unawaited(inbox.run());
+  AppLifecycleListener(onResume: () => unawaited(inbox.run()));
+
   runApp(MultiProvider(
     providers: [
       ChangeNotifierProvider.value(value: settings),
@@ -87,7 +105,8 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: analysis),
       ChangeNotifierProvider.value(value: accounts),
       ChangeNotifierProvider.value(value: WindowService.instance),
-      ChangeNotifierProvider.value(value: IncomingLinks.instance),
+      ChangeNotifierProvider.value(value: links),
+      ChangeNotifierProvider.value(value: inbox),
     ],
     child: const FloApp(),
   ));
@@ -99,8 +118,9 @@ Future<void> main() async {
   unawaited(accounts.syncAll().whenComplete(() async {
     await accounts.fetchMissingPreviews();
     await accounts.resolveTikTokFinds();
-    // Export TikTok téléchargé depuis la dernière ouverture (ordinateur) : importé.
-    await accounts.scanForTikTokExport();
+    // Export TikTok téléchargé depuis la dernière ouverture (Téléchargements
+    // sur ordinateur, dossier FLŌ de l'app Fichiers sur iPhone) : importé.
+    await accounts.scanForTikTokExport(folders: Platform.isIOS ? [paths.documents] : null);
     // Export demandé à TikTok à la connexion : récupéré et importé dès qu'il est prêt.
     await accounts.checkExport();
   }));

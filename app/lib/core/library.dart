@@ -468,6 +468,17 @@ class Library extends ChangeNotifier {
 
   CloudSource? cloudOf(int trackId) => _cloud[trackId];
 
+  /// Page du son sur TikTok (qu'il soit téléchargé ou non).
+  String? soundPageOf(int trackId) {
+    final c = _cloud[trackId];
+    if (c == null) return null;
+    if (c.pageUrl != null) return c.pageUrl;
+    return c.platform == 'tiktok' ? 'https://www.tiktok.com/music/son-${c.remoteId}' : null;
+  }
+
+  /// Vidéo (ou lien) d'où vient ce titre : la dernière partagée, lue ou trouvée.
+  String? originOf(int trackId) => db.linksOf(trackId).where((u) => !Uri.parse(u).pathSegments.contains('music')).firstOrNull;
+
   /// Ce que le lecteur ouvre : fichier local ; pour un son en ligne, sa copie
   /// en cache (vérifiée) si elle existe, sinon son lien audio.
   String playable(Track t) => isCloud(t) ? (cachedCloudFile(t)?.path ?? _cloud[t.id]?.url ?? '') : paths.resolve(t.path);
@@ -620,6 +631,12 @@ class Library extends ChangeNotifier {
     if (existing != null) db.setPlaylistTracks(id, trackIds);
     _refreshPlaylists();
     return id;
+  }
+
+  /// Ajoute [ids] en tête de la playlist [name] (créée si besoin), sans doublon.
+  int prependToPlaylist(String name, List<int> ids) {
+    final existing = _playlists.where((pl) => pl.name == name).firstOrNull;
+    return syncPlaylist(name, [...ids, ...?existing?.trackIds.where((id) => !ids.contains(id))]);
   }
 
   /// Le son a été téléchargé : même titre (playlists, favoris gardés), fichier local.

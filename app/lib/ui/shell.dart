@@ -10,16 +10,17 @@ import '../core/backup.dart';
 import '../core/models.dart';
 import '../core/library.dart';
 import '../core/settings.dart';
+import '../core/share_inbox.dart';
 import '../platform/incoming_links.dart';
 import '../platform/window_service.dart';
 import '../player/player_controller.dart';
 import 'i18n.dart';
 import 'import_actions.dart';
-import 'link_actions.dart';
 import 'theme.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/search_screen.dart';
+import 'screens/sent_screen.dart';
 import 'screens/settings_screen.dart';
 import 'widgets/common.dart';
 import 'widgets/mini_player.dart';
@@ -53,8 +54,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     context.read<PlayerController>().addListener(_onPlayer);
     context.read<AccountsService>().addListener(_onAccounts);
     WidgetsBinding.instance.addObserver(this);
-    // Liens reçus par « Partager › FLŌ » (y compris celui qui a ouvert l'app).
+    // « Partager › FLŌ » : écran « Envoyé » si l'extension a dû ouvrir FLŌ,
+    // et un message quand chaque envoi est ajouté (en arrière-plan).
     _links = context.read<IncomingLinks>()..addListener(_onLinks);
+    _inbox = context.read<ShareInbox>()..addListener(_onInbox);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _onLinks();
       _notices();
@@ -74,25 +77,44 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       settings.tiktokTipsSeen = true;
       showTikTokTips(context);
     }
+    // iPhone : autorisation des notifications « son ajouté » (envois traités
+    // pendant que FLŌ est en arrière-plan). Demandée une seule fois.
+    if (!settings.notificationsAsked) {
+      settings.notificationsAsked = true;
+      _links.requestNotifications();
+    }
   }
 
   late final IncomingLinks _links;
-  bool _addingLinks = false;
+  late final ShareInbox _inbox;
+  bool _sentShown = false;
+  ShareResult? _shownResult;
 
-  /// Lien partagé depuis TikTok (ou ailleurs) : ajouté comme un lien collé.
-  Future<void> _onLinks() async {
-    if (_addingLinks || !mounted) return;
-    _addingLinks = true;
-    try {
-      while (mounted && _links.pending.isNotEmpty) {
-        for (final text in _links.take()) {
-          if (!mounted) break;
-          await addLinksText(context, text);
-        }
-      }
-    } finally {
-      _addingLinks = false;
-    }
+  /// FLŌ ouvert par « Partager › FLŌ » : écran « Envoyé » avec retour à TikTok.
+  void _onLinks() {
+    if (!mounted) return;
+    // « Ouvrir avec FLŌ » : chaque fichier va au bon endroit (export TikTok…).
+    final files = _links.takeFiles();
+    if (files.isNotEmpty) importAnyFiles(context, files);
+    if (!_links.openedByShare || _sentShown) return;
+    _links.openedByShare = false;
+    _sentShown = true;
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const SentScreen())).whenComplete(() => _sentShown = false);
+  }
+
+  /// Envoi ajouté : message avec « Écouter » (pas d'écran à fermer).
+  void _onInbox() {
+    final r = _inbox.last;
+    if (r == null || identical(r, _shownResult) || !mounted) return;
+    _shownResult = r;
+    if (_sentShown) return; // l'écran « Envoyé » affiche déjà le résultat
+    final english = context.isEnglish;
+    showSnack(
+      context,
+      r.message(english: english),
+      action: r.ok ? context.tr('Écouter', 'Play') : null,
+      onAction: r.ok ? () => context.read<PlayerController>().playTracks(r.tracks) : null,
+    );
   }
 
   /// Au retour dans l'app (iPhone) : fichiers reçus via « Ouvrir avec FLŌ » ou
@@ -101,6 +123,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || !Platform.isIOS) return;
     final library = context.read<Library>();
+    // Export TikTok déposé dans le dossier FLŌ de l'app Fichiers : importé.
+    context.read<AccountsService>().scanForTikTokExport(folders: [library.paths.documents]);
     library.rescan().then((p) {
       if (p == null || !mounted) return;
       final overLimit = library.storageLimitBytes != null && library.libraryUsedBytes > library.storageLimitBytes!;
@@ -116,6 +140,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   void dispose() {
     _links.removeListener(_onLinks);
+    _inbox.removeListener(_onInbox);
     WidgetsBinding.instance.removeObserver(this);
     _searchFocus.dispose();
     super.dispose();
