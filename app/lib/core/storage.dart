@@ -35,6 +35,15 @@ Future<int?> freeDiskSpace(String path) async {
   return null;
 }
 
+/// Garde l'écran allumé (et quelques secondes de plus en arrière-plan) pendant
+/// un long téléchargement, sur iPhone.
+Future<void> keepAwake(bool on) async {
+  if (!Platform.isIOS) return;
+  try {
+    await const MethodChannel('flo/system').invokeMethod<void>('keepAwake', {'on': on});
+  } catch (_) {}
+}
+
 /// Résultat de la vérification d'espace avant un import.
 enum StorageVerdict { ok, overLimit, overDevice }
 

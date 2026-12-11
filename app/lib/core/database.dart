@@ -201,6 +201,11 @@ class FloDatabase {
           added_at INTEGER NOT NULL
         );
         CREATE INDEX links_track ON links(track_id);
+        -- Sons à télécharger : la file survit à la fermeture de l'app.
+        CREATE TABLE download_queue (
+          track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+          seq INTEGER NOT NULL
+        );
         PRAGMA user_version = 7;
       ''');
     }
@@ -498,6 +503,30 @@ class FloDatabase {
           ORDER BY added_at DESC''', [trackId, trackId]))
           r['url'] as String
       ];
+
+  // ------------------------------------------------- File de téléchargement
+
+  List<int> downloadQueue() => [for (final r in _db.select('SELECT track_id FROM download_queue ORDER BY seq')) r['track_id'] as int];
+
+  void enqueueDownloads(List<int> ids) {
+    if (ids.isEmpty) return;
+    final start = (_db.select('SELECT COALESCE(MAX(seq), 0) AS m FROM download_queue').first['m'] as int) + 1;
+    _db.execute('BEGIN');
+    try {
+      final stmt = _db.prepare('INSERT OR IGNORE INTO download_queue (track_id, seq) VALUES (?, ?)');
+      for (final (i, id) in ids.indexed) {
+        stmt.execute([id, start + i]);
+      }
+      stmt.close();
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  void dequeueDownload(int id) => _db.execute('DELETE FROM download_queue WHERE track_id = ?', [id]);
+  void clearDownloadQueue() => _db.execute('DELETE FROM download_queue');
 
   int? cloudTrackId(String platform, String remoteId) {
     final rs = _db.select('SELECT track_id FROM cloud_tracks WHERE platform = ? AND remote_id = ?', [platform, remoteId]);

@@ -173,6 +173,9 @@ final class FloSystemPlugin: NSObject, FlutterPlugin, ASWebAuthenticationPresent
     switch call.method {
     case "freeSpace":
       result(freeSpace(path: args["path"] as? String ?? NSHomeDirectory()))
+    case "keepAwake":
+      keepAwake(args["on"] as? Bool ?? false)
+      result(nil)
     case "mediaAuthorize":
       authorize(result)
     case "mediaSongs":
@@ -219,6 +222,30 @@ final class FloSystemPlugin: NSObject, FlutterPlugin, ASWebAuthenticationPresent
       authSession = nil
       result(nil)
     }
+  }
+
+  // MARK: Longs téléchargements
+
+  private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+
+  /// Écran gardé allumé ; en arrière-plan, iOS laisse encore un peu de temps
+  /// pour finir les sons en cours.
+  private func keepAwake(_ on: Bool) {
+    UIApplication.shared.isIdleTimerDisabled = on
+    if on {
+      guard backgroundTask == .invalid else { return }
+      backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "FLO téléchargements") { [weak self] in
+        self?.endBackgroundWork()
+      }
+    } else {
+      endBackgroundWork()
+    }
+  }
+
+  private func endBackgroundWork() {
+    guard backgroundTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(backgroundTask)
+    backgroundTask = .invalid
   }
 
   // MARK: Espace disque

@@ -31,41 +31,52 @@ class SentScreen extends StatelessWidget {
         ? context.tr('FLŌ ajoute le son à « ${AccountsService.sentPlaylist} »…', 'FLŌ is adding the sound to “${AccountsService.sentPlaylist}”…')
         : last.message(english: context.isEnglish);
     return Scaffold(
+      // Défilable : petit iPhone, paysage ou grand texte.
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(children: [
-            const Spacer(),
-            const Icon(Icons.check_circle_rounded, size: 96, color: FloColors.accent),
-            const SizedBox(height: 20),
-            Text(context.tr('Vidéo envoyée à FLŌ', 'Video sent to FLŌ'), textAlign: TextAlign.center, style: t.textTheme.headlineSmall),
-            const SizedBox(height: 10),
-            Text(status, textAlign: TextAlign.center, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-            const SizedBox(height: 6),
-            Text(
-              context.tr('Tu peux retourner sur TikTok : l\'ajout continue tout seul.', 'You can go back to TikTok: adding continues on its own.'),
-              textAlign: TextAlign.center,
-              style: t.textTheme.bodySmall,
-            ),
-            const Spacer(),
-            SizedBox(
-              width: double.infinity,
-              height: 64,
-              child: FilledButton.icon(
-                onPressed: () {
-                  Navigator.of(context).maybePop();
-                  backToTikTok();
-                },
-                icon: const Icon(Icons.arrow_back_rounded, size: 28),
-                label: Text(context.tr('Retour à TikTok', 'Back to TikTok'), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+        child: LayoutBuilder(
+          builder: (context, box) => SingleChildScrollView(
+            padding: const EdgeInsets.all(28),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: box.maxHeight > 56 ? box.maxHeight - 56 : 0),
+              child: IntrinsicHeight(
+                child: Column(
+                  children: [
+                    const Spacer(),
+                    const Icon(Icons.check_circle_rounded, size: 96, color: FloColors.accent),
+                    const SizedBox(height: 20),
+                    Text(context.tr('Vidéo envoyée à FLŌ', 'Video sent to FLŌ'), textAlign: TextAlign.center, style: t.textTheme.headlineSmall),
+                    const SizedBox(height: 10),
+                    Text(
+                      status,
+                      textAlign: TextAlign.center,
+                      style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      context.tr('Tu peux retourner sur TikTok : l\'ajout continue tout seul.', 'You can go back to TikTok: adding continues on its own.'),
+                      textAlign: TextAlign.center,
+                      style: t.textTheme.bodySmall,
+                    ),
+                    const Spacer(),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 64,
+                      child: FilledButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).maybePop();
+                          backToTikTok();
+                        },
+                        icon: const Icon(Icons.arrow_back_rounded, size: 28),
+                        label: Text(context.tr('Retour à TikTok', 'Back to TikTok'), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextButton(onPressed: () => Navigator.of(context).maybePop(), child: Text(context.tr('Rester dans FLŌ', 'Stay in FLŌ'))),
+                  ],
+                ),
               ),
             ),
-            const SizedBox(height: 10),
-            TextButton(
-              onPressed: () => Navigator.of(context).maybePop(),
-              child: Text(context.tr('Rester dans FLŌ', 'Stay in FLŌ')),
-            ),
-          ]),
+          ),
         ),
       ),
     );

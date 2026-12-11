@@ -15,6 +15,7 @@ import 'core/library.dart';
 import 'core/paths.dart';
 import 'core/settings.dart';
 import 'core/share_inbox.dart';
+import 'core/storage.dart';
 import 'platform/google_sign_in.dart';
 import 'platform/incoming_links.dart';
 import 'platform/system_media.dart';
@@ -94,7 +95,13 @@ Future<void> main() async {
   links.forward(inbox.add);
   // Envois restés en attente (FLŌ fermé pendant l'ajout, pas de réseau).
   unawaited(inbox.run());
-  AppLifecycleListener(onResume: () => unawaited(inbox.run()));
+  // Téléchargements : la file gardée reprend au lancement et au retour.
+  accounts.onDownloading = keepAwake;
+  accounts.resumeDownloads();
+  AppLifecycleListener(onResume: () {
+    unawaited(inbox.run());
+    accounts.resumeDownloads();
+  });
 
   runApp(MultiProvider(
     providers: [

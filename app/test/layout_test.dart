@@ -19,6 +19,9 @@ import 'package:flo/ui/app.dart';
 import 'package:flo/ui/link_actions.dart';
 import 'package:flo/ui/screens/accounts_screen.dart';
 import 'package:flo/ui/screens/add_screen.dart';
+import 'package:flo/ui/screens/downloads_screen.dart';
+import 'package:flo/ui/screens/recognize_screen.dart';
+import 'package:flo/ui/screens/sent_screen.dart';
 import 'package:flo/ui/screens/detail_screens.dart';
 import 'package:flo/ui/screens/duplicates_screen.dart';
 import 'package:flo/ui/screens/home_screen.dart';
@@ -134,6 +137,10 @@ void main() {
     'Artiste': (l) => ArtistScreen(name: l.artists.first.name),
     'Liste intelligente': (_) => const SmartPlaylistEditor(),
     'Choix de titres': (l) => TrackPickerScreen(playlistId: l.playlists.first.id),
+    'Téléchargements': (_) => const DownloadsScreen(),
+    'Choix des sons à télécharger': (_) => const DownloadPickerScreen(),
+    'Reconnaître': (_) => const RecognizeScreen(),
+    'Vidéo envoyée': (_) => const SentScreen(),
   };
 
   for (final (sizeName, size, scale) in sizes) {

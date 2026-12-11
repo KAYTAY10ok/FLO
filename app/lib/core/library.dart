@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -643,7 +644,23 @@ class Library extends ChangeNotifier {
   void attachDownloadedFile(Track t, String path) {
     final f = File(path);
     db.setTrackFile(t.id, path: paths.encode(path), fileSize: f.lengthSync(), format: p.extension(path).replaceFirst('.', '').toLowerCase());
-    reload();
+    _refreshTrack(t.id);
+  }
+
+  /// Relit un seul titre (sans recharger les milliers d'autres) ; l'affichage
+  /// est prévenu une fois pour une rafale de changements (téléchargements).
+  void _refreshTrack(int id) {
+    final fresh = db.trackById(id);
+    if (fresh == null) return reload();
+    _replace(fresh, soon: true);
+  }
+
+  Timer? _notifySoon;
+
+  @override
+  void dispose() {
+    _notifySoon?.cancel();
+    super.dispose();
   }
 
   /// Retire de la bibliothèque. Les copies gérées par FLŌ sont supprimées
@@ -717,13 +734,19 @@ class Library extends ChangeNotifier {
     _replace(t.copyWith(playCount: t.playCount + 1, lastPlayedAt: DateTime.now()));
   }
 
-  void _replace(Track t) {
+  /// Remplace un titre déjà chargé. [soon] : l'affichage est prévenu une
+  /// seule fois pour une rafale de changements (téléchargements en série).
+  void _replace(Track t, {bool soon = false}) {
     _byId[t.id] = t;
     final i = _visible.indexWhere((x) => x.id == t.id);
     if (i >= 0) _visible[i] = t;
     _albums = null;
     _artists = null;
-    notifyListeners();
+    if (!soon) return notifyListeners();
+    _notifySoon ??= Timer(const Duration(milliseconds: 250), () {
+      _notifySoon = null;
+      notifyListeners();
+    });
   }
 
   // -------------------------------------------------------------- Playlists

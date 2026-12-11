@@ -10,7 +10,6 @@ import '../../core/accounts_service.dart';
 import '../../core/library.dart';
 import '../../core/models.dart';
 import '../../core/smart_import.dart';
-import '../../core/storage.dart';
 import '../../core/tiktok.dart' show DataExportState;
 import '../../player/player_controller.dart';
 import '../i18n.dart';
@@ -20,6 +19,7 @@ import '../widgets/common.dart';
 import '../widgets/sources_panel.dart';
 import '../widgets/tiktok_tips.dart';
 import 'accounts_screen.dart';
+import 'downloads_screen.dart';
 import 'smart_import_screen.dart';
 import 'tiktok_export_screen.dart';
 import '../theme.dart';
@@ -184,9 +184,9 @@ class AddScreen extends StatelessWidget {
               ),
               if (service.cloudQueued > 0)
                 FilledButton.tonalIcon(
-                  onPressed: service.cancelSoundDownloads,
-                  icon: const Icon(Icons.stop_rounded),
-                  label: Text(context.tr('Arrêter (${service.cloudQueued})', 'Stop (${service.cloudQueued})')),
+                  onPressed: () => pushPage(context, const DownloadsScreen()),
+                  icon: const Icon(Icons.downloading_rounded),
+                  label: Text(context.tr('Téléchargements (${service.cloudQueued})', 'Downloads (${service.cloudQueued})')),
                 )
               else if (offline < sounds.length)
                 FilledButton.tonalIcon(
@@ -691,14 +691,8 @@ Future<void> showOfflineSheet(BuildContext context, Account a) async {
   final library = context.read<Library>();
   final todo = service.soundsOf(a).where(library.isCloud).toList();
   if (todo.isEmpty) return;
-  final free = await freeDiskSpace(library.paths.musicDir.path);
-  final limit = library.storageLimitBytes;
-  int? room;
-  if (free != null) room = free - minDeviceFreeBytes;
-  if (limit != null) {
-    final left = limit - library.libraryUsedBytes;
-    room = room == null ? left : (left < room ? left : room);
-  }
+  // Place sur l'appareil ; la limite de FLŌ, elle, est relevée sur confirmation.
+  final room = await deviceRoom(library);
   if (!context.mounted) return;
   final pick = await showModalBottomSheet<int>(
     context: context,
@@ -710,7 +704,7 @@ Future<void> showOfflineSheet(BuildContext context, Account a) async {
       sizeOf: (n) => service.estimateBytes(todo.take(n)),
     ),
   );
-  if (pick != null && pick > 0) service.downloadSounds(todo.take(pick));
+  if (pick != null && pick > 0 && context.mounted) await confirmDownload(context, todo.take(pick).toList());
 }
 
 /// Curseur « combien de sons hors ligne » : glisse de gauche à droite.

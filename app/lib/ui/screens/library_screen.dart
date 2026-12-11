@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/accounts_service.dart';
 import '../../core/library.dart';
 import '../../core/models.dart';
 import '../../player/player_controller.dart';
@@ -13,6 +14,7 @@ import '../navigation.dart';
 import '../widgets/common.dart';
 import '../widgets/track_tile.dart';
 import 'detail_screens.dart';
+import 'downloads_screen.dart';
 import 'duplicates_screen.dart';
 import 'accounts_screen.dart';
 import 'add_screen.dart';
@@ -57,6 +59,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
             icon: const Icon(Icons.add_rounded),
             onPressed: () => pushPage(context, const AddScreen()),
           ),
+          const _DownloadsButton(),
           // Actions moins fréquentes regroupées dans « … ».
           PopupMenuButton<String>(
             tooltip: context.tr('Plus', 'More'),
@@ -317,5 +320,21 @@ class PlaylistsTab extends StatelessWidget {
           ),
       ],
     ]);
+  }
+}
+
+/// Accès aux téléchargements, avec l'avancement quand une file tourne.
+class _DownloadsButton extends StatelessWidget {
+  const _DownloadsButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final service = context.watch<AccountsService>();
+    final n = service.cloudQueued;
+    return IconButton(
+      tooltip: context.tr('Téléchargements', 'Downloads'),
+      icon: n > 0 ? Badge(label: Text(n > 999 ? '999+' : '$n'), child: const Icon(Icons.downloading_rounded)) : const Icon(Icons.download_for_offline_outlined),
+      onPressed: () => pushPage(context, const DownloadsScreen()),
+    );
   }
 }

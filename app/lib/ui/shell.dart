@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -19,6 +20,7 @@ import 'import_actions.dart';
 import 'theme.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
+import 'screens/recognize_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/sent_screen.dart';
 import 'screens/settings_screen.dart';
@@ -36,7 +38,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _tab = 0;
-  final _navigators = List.generate(4, (_) => GlobalKey<NavigatorState>());
+  final _navigators = List.generate(5, (_) => GlobalKey<NavigatorState>());
   final _searchFocus = FocusNode();
   bool _dragging = false;
   String? _shownError;
@@ -46,6 +48,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     const LibraryScreen(),
     SearchScreen(focus: _searchFocus),
     const SettingsScreen(),
+    const RecognizeScreen(),
   ];
 
   @override
@@ -181,17 +184,22 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (i == 2) Future.delayed(const Duration(milliseconds: 50), _searchFocus.requestFocus);
   }
 
-  List<(IconData, IconData, String)> _destinations(BuildContext context) => [
+  List<(IconData, IconData, String)> _destinations(BuildContext context, {bool phone = false}) => [
         (Icons.home_outlined, Icons.home_rounded, context.tr('Accueil', 'Home')),
         (Icons.library_music_outlined, Icons.library_music_rounded, context.tr('Bibliothèque', 'Library')),
         (Icons.search_rounded, Icons.manage_search_rounded, context.tr('Recherche', 'Search')),
         (Icons.settings_outlined, Icons.settings_rounded, context.tr('Réglages', 'Settings')),
+        // Téléphone seulement : reconnaître un son (Shazam du téléphone).
+        if (phone) (Icons.graphic_eq_outlined, Icons.graphic_eq_rounded, context.tr('Reconnaître', 'Recognize')),
       ];
+
+  /// Onglet « Reconnaître » : sur iPhone et Android.
+  static bool get _phone => defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android;
 
   Widget _content() => IndexedStack(
         index: _tab,
         children: [
-          for (var i = 0; i < 4; i++)
+          for (var i = 0; i < _pages.length; i++)
             HeroControllerScope.none(
               child: Navigator(
                 key: _navigators[i],
@@ -232,7 +240,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (mini) return CallbackShortcuts(bindings: _shortcuts(), child: const Focus(autofocus: true, child: MiniWindow()));
 
     final desktop = isDesktopLayout(context);
-    final dest = _destinations(context);
+    final dest = _destinations(context, phone: !desktop && _phone);
+    if (_tab >= dest.length) _tab = 0;
     Widget body;
     if (desktop) {
       body = Scaffold(
@@ -344,6 +353,10 @@ class _GlassDock extends StatelessWidget {
     final track = context.select<PlayerController, Track?>((p) => p.current);
     final playing = context.select<PlayerController, bool>((p) => p.playing);
     final scheme = Theme.of(context).colorScheme;
+    // Quatre onglets : deux de chaque côté. Cinq : Accueil, Bibliothèque,
+    // Recherche | pochette | Reconnaître, Réglages.
+    final left = items.length > 4 ? const [0, 1, 2] : const [0, 1];
+    final right = items.length > 4 ? const [4, 3] : const [2, 3];
     return Glass(
       radius: 0,
       border: false,
@@ -354,8 +367,7 @@ class _GlassDock extends StatelessWidget {
           child: SizedBox(
             height: 56,
             child: Row(children: [
-              _tab(context, 0),
-              _tab(context, 1),
+              for (final i in left) _tab(context, i),
               Semantics(
                 button: true,
                 label: track == null ? context.tr('Tout lire', 'Play all') : context.tr('Ouvrir le lecteur', 'Open player'),
@@ -386,8 +398,7 @@ class _GlassDock extends StatelessWidget {
                   ),
                 ),
               ),
-              _tab(context, 2),
-              _tab(context, 3),
+              for (final i in right) _tab(context, i),
             ]),
           ),
         ),

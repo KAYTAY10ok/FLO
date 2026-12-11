@@ -457,18 +457,53 @@ void main() {
       expect(File(library.playable(after[0])).readAsStringSync(), contains('son0.mp3'));
       expect(library.playable(after[0]), endsWith('[tiktok-70000].mp3'));
 
-      // Limite d'espace : la file s'arrête.
+      // Limite d'espace : la file s'arrête, mais rien n'est perdu.
       settings.storageLimitGb = 1;
       library.db.raw.execute('UPDATE tracks SET file_size = ? WHERE id = ?', [1073741824, after[0].id]);
       library.reload();
       s.downloadSounds(after.skip(2));
       await pumpEventQueue(times: 50);
+      while (s.soundsDownloading) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(s.downloadStalled, startsWith('Limite'));
+      expect(s.lastError, contains('Limite d\'espace'));
+      expect(s.cloudQueued, 2, reason: 'les deux sons attendent');
+      expect(library.db.downloadQueue(), hasLength(2), reason: 'file gardée même si l\'app est fermée');
+
+      // Place faite (limite relevée) : la file reprend d'elle-même.
+      settings.storageLimitGb = 0;
+      s.pauseDownloads(false);
+      await pumpEventQueue(times: 50);
       while (s.cloudQueued > 0) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
-      expect(s.cloudDownloads[after[2].id], startsWith('failed:Limite'));
-      expect(s.cloudDownloads.containsKey(after[3].id), isFalse, reason: 'file arrêtée');
-      expect(s.lastError, contains('Limite d\'espace'));
+      expect(library.isCloud(library.byId(after[2].id)!), isFalse);
+      expect(library.isCloud(library.byId(after[3].id)!), isFalse);
+      expect(library.db.downloadQueue(), isEmpty);
+    });
+
+    test('file de téléchargement : reprise après fermeture de l\'app, pause, échecs relancés', () async {
+      final s = service();
+      final a = await s.connectTikTok('c');
+      final sounds = s.soundsOf(a).where(library.isCloud).toList();
+      s.pauseDownloads(true);
+      s.downloadSounds(sounds);
+      expect(s.cloudQueued, sounds.length);
+      expect(s.soundsDownloading, isFalse, reason: 'en pause');
+
+      // App fermée puis rouverte : nouvelle instance, même base.
+      settings.downloadsPaused = false;
+      final s2 = service();
+      expect(s2.cloudQueued, 0);
+      s2.resumeDownloads();
+      expect(s2.cloudQueued, sounds.length);
+      await pumpEventQueue(times: 50);
+      while (s2.cloudQueued > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(sounds.where((t) => library.isCloud(library.byId(t.id)!)), isEmpty);
+      expect(library.db.downloadQueue(), isEmpty);
     });
 
     test('TikTok : déconnexion, sons en ligne retirés, sons téléchargés gardés ; lien partagé ajouté en tête', () async {
