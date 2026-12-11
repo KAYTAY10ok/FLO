@@ -1028,10 +1028,15 @@ class AccountsService extends ChangeNotifier {
     final name = _safeName('${t.artist.isNotEmpty ? '${t.artist} - ' : ''}${t.title}');
     final dest = p.join(library.paths.musicDir.path, '$name [tiktok-$remote]${p.extension(src)}');
     library.paths.musicDir.createSync(recursive: true);
-    File(src).copySync(dest);
     try {
-      File(src).deleteSync();
-    } catch (_) {}
+      // Même disque : déplacé, sans relire ni réécrire le son.
+      File(src).renameSync(dest);
+    } on FileSystemException {
+      File(src).copySync(dest);
+      try {
+        File(src).deleteSync();
+      } catch (_) {}
+    }
     library.attachDownloadedFile(t, dest);
     _copyToSyncFolder(dest);
   }

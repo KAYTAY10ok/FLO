@@ -265,7 +265,7 @@ class PlaylistsTab extends StatelessWidget {
       ),
       for (final p in library.playlists)
         ListTile(
-          leading: Artwork(artwork: library.resolve(p.trackIds).map((t) => t.artwork).whereType<String>().firstOrNull, size: 52, radius: FloRadius.sm, seed: p.name, icon: Icons.queue_music_rounded),
+          leading: Artwork(artwork: library.firstArtwork(p.trackIds), size: 52, radius: FloRadius.sm, seed: p.name, icon: Icons.queue_music_rounded),
           title: Text(p.name),
           subtitle: Text(context.tr('${p.trackIds.length} titre(s)', '${p.trackIds.length} track(s)')),
           onTap: () => pushPage(context, PlaylistScreen(id: p.id)),

@@ -40,3 +40,4 @@ Les APK sont signés avec une clé gardée dans le dépôt **chiffrée** (`app/a
 - Sans ce secret, la release est publiée sans APK (avertissement dans GitHub Actions).
 - Pour ajouter l'APK à une release déjà publiée : **Actions › Release › Run workflow**, étiquette `vX.Y.Z`, plateforme `android`.
 - Ne change jamais de clé : les téléphones refuseraient la mise à jour, et il faudrait désinstaller FLŌ (données perdues sans sauvegarde).
+- Chaque version doit augmenter le nombre après le `+` dans `app/pubspec.yaml` (par exemple `1.9.0+12` puis `1.10.0+13`) : Android refuse une mise à jour qui ne l'augmente pas.

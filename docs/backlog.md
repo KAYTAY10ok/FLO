@@ -2,7 +2,7 @@
 
 Statut : ☑ fait · ◐ partiel · ☐ à faire.
 
-## V1 locale (Windows + iPhone) — implémentée dans `app/`
+## V1 locale (Windows, iPhone, Android) — implémentée dans `app/`
 
 | Fonction | Statut |
 |----------|--------|
@@ -51,14 +51,22 @@ Statut : ☑ fait · ◐ partiel · ☐ à faire.
 | TikTok : lien audio expiré relu automatiquement ; ajout d'un son par lien | ☑ (à tester avec un vrai compte) |
 | Release automatique à chaque nouvelle version fusionnée sur main | ☑ `.github/workflows/auto-release.yml` |
 | Publication : release GitHub automatique, paquet Microsoft Store (MSIX), fiche et captures | ☑ voir `docs/publication.md` |
+| Partager › FLŌ sans quitter TikTok (iPhone et Android) : ajout en arrière-plan dans « Envoyés à FLŌ », téléchargé, notification ; lien déjà envoyé jamais en double | ☑ (à tester sur appareils) |
+| Export TikTok (zip/JSON) depuis Fichiers ; réimport sans doublon (20 000 après 18 000 → 2 000 ajoutés) | ☑ `test/accounts_test.dart` |
+| Options d'un son : son et vidéo d'origine sur TikTok, téléchargé ou non | ☑ |
+| Écran Téléchargements : tout, les plus récents ou une sélection ; espace libre, alerte au-delà de 10 Go ; pause, reprise après fermeture | ☑ |
+| Onglet Reconnaître (mobile) : Shazam (Centre de contrôle / app), YouTube, noter le vrai titre ; gratuit, sans clé | ☑ |
+| Android : APK signé à chaque release, partage, notifications, lecture en arrière-plan | ☑ voir `docs/android.md` (à tester sur téléphone) |
+| 20 000 sons : import, réimport et rechargement mesurés par un test | ☑ `test/accounts_test.dart` |
 
 ## Tests restant à faire sur appareils réels
 
 - iPhone : `flutter run` depuis le Mac. Vérifier la lecture écran verrouillé pendant 30 min, le mode avion, les AirPods et un appel entrant.
 - Windows : `flutter run -d windows`. Vérifier les touches multimédias, le mini-lecteur et l'égaliseur (les filtres libmpv doivent être présents).
+- Android : installer `FLO-android.apk`. Vérifier Partager › FLŌ depuis TikTok (on reste sur TikTok, notification), la lecture écran éteint 30 min et une mise à jour par-dessus.
 
 ## Ensuite (phase 2+)
 
-Empreintes Chromaprint ; connecteurs officiels (MusicKit…) ; macOS et Android.
+Empreintes Chromaprint ; connecteurs officiels (MusicKit…) ; macOS.
 
-Bloqués par la signature gratuite iOS (compte Apple payant nécessaire, App Groups) : extension de partage iOS, widgets et Dynamic Island. Contrôle de Spotify : demande un identifiant développeur Spotify.
+Bloqués par la signature gratuite iOS (compte Apple payant nécessaire, App Groups) : widgets et Dynamic Island. Contrôle de Spotify : demande un identifiant développeur Spotify.

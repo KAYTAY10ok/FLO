@@ -17,7 +17,16 @@ import '../../core/device.dart';
 const bigDownloadBytes = 10 * 1024 * 1024 * 1024;
 
 /// Sons en ligne pas encore téléchargés, les plus récents d'abord.
-List<Track> onlineOnly(Library library) => library.tracks.where(library.isCloud).toList()..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+List<Track> onlineOnly(Library library) {
+  // Recalculé seulement quand la bibliothèque change (20 000 sons à trier).
+  final c = _online;
+  if (c != null && identical(c.$1, library) && c.$2 == library.revision) return c.$3;
+  final list = List<Track>.unmodifiable(library.tracks.where(library.isCloud).toList()..sort((a, b) => b.addedAt.compareTo(a.addedAt)));
+  _online = (library, library.revision, list);
+  return list;
+}
+
+(Library, int, List<Track>)? _online;
 
 /// Place utilisable sur l'appareil (1 Go toujours gardé libre) ; null si inconnue.
 Future<int?> deviceRoom(Library library) async {
@@ -291,6 +300,10 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   final _selected = <int>{};
   String _query = '';
   int? _playlist;
+  // Calculés une fois par état de la bibliothèque, pas à chaque son coché.
+  List<Track>? _all;
+  Set<int> _allIds = const {};
+  List<Playlist> _playlists = const [];
 
   @override
   Widget build(BuildContext context) {
@@ -298,8 +311,13 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     final library = context.watch<Library>();
     final service = context.read<AccountsService>();
     final all = onlineOnly(library);
-    final allIds = {for (final x in all) x.id};
-    final playlists = library.playlists.where((p) => p.trackIds.any(allIds.contains)).toList();
+    if (!identical(all, _all)) {
+      _all = all;
+      _allIds = {for (final x in all) x.id};
+      _playlists = library.playlists.where((p) => p.trackIds.any(_allIds.contains)).toList();
+    }
+    final allIds = _allIds;
+    final playlists = _playlists;
     Iterable<Track> shown = all;
     if (_playlist != null) {
       final pl = library.playlist(_playlist!);

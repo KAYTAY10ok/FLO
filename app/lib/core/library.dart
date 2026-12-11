@@ -59,8 +59,28 @@ class Library extends ChangeNotifier {
   List<Playlist> get trash => db.playlists(trash: true);
   bool get isEmpty => _byId.isEmpty;
 
+  /// Change à chaque mise à jour annoncée : les écrans qui calculent des
+  /// listes sur des milliers de sons les gardent tant qu'il ne bouge pas.
+  int get revision => _revision;
+  int _revision = 0;
+
+  @override
+  void notifyListeners() {
+    _revision++;
+    super.notifyListeners();
+  }
+
   Track? byId(int id) => _byId[id];
   List<Track> resolve(Iterable<int> ids) => [for (final id in ids) ?_byId[id]];
+
+  /// Première pochette d'une liste, sans parcourir les milliers de sons d'une playlist.
+  String? firstArtwork(Iterable<int> ids) {
+    for (final id in ids) {
+      final a = _byId[id]?.artwork;
+      if (a != null) return a;
+    }
+    return null;
+  }
 
   /// Variantes regroupées sous une version de référence.
   List<Track> variantsOf(int id) => _byId.values.where((t) => t.variantOf == id).toList();
@@ -506,14 +526,20 @@ class Library extends ChangeNotifier {
   }
 
   /// Garde le cache sous [maxBytes] (les sons écoutés le moins récemment partent).
+  /// Les morceaux de téléchargement récents (en cours) sont laissés.
   void trimCloudCache({int maxBytes = 400 * 1024 * 1024}) {
     final d = cloudCacheDir;
     if (!d.existsSync()) return;
-    final files = d.listSync().whereType<File>().toList()..sort((a, b) => b.statSync().accessed.compareTo(a.statSync().accessed));
+    final stats = {for (final f in d.listSync().whereType<File>()) f: f.statSync()};
+    final files = stats.keys.toList()..sort((a, b) => stats[b]!.accessed.compareTo(stats[a]!.accessed));
+    final stale = DateTime.now().subtract(const Duration(hours: 1));
     var total = 0;
     for (final f in files) {
-      total += f.lengthSync();
-      if (total > maxBytes || f.path.endsWith('.download') || f.path.endsWith('.part')) {
+      final st = stats[f]!;
+      final partial = f.path.endsWith('.download') || f.path.endsWith('.part');
+      if (partial && st.modified.isAfter(stale)) continue;
+      total += st.size;
+      if (total > maxBytes || partial) {
         try {
           f.deleteSync();
         } catch (_) {}
@@ -707,8 +733,9 @@ class Library extends ChangeNotifier {
       fileSize: t.fileSize, format: t.format, bitrate: t.bitrate, sampleRate: t.sampleRate, lyrics: t.lyrics,
       variantOf: t.variantOf, excludedFromRemix: t.excludedFromRemix, ownedCopy: t.ownedCopy,
     );
-    _visible = _byId.values.where((t) => t.variantOf == null).toList()
-      ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    // Même titre, même place : pas de nouveau tri des milliers de sons.
+    final i = _visible.indexWhere((x) => x.id == id);
+    if (i >= 0) _visible[i] = _byId[id]!;
   }
 
   // ------------------------------------------------------------ Modifications

@@ -792,6 +792,45 @@ void main() {
       expect(s.soundsOf(a).first.title, isNot('Son TikTok'), reason: 'les plus récents (nouveaux) en tête, complétés');
     });
 
+    test('20 000 sons : import, réimport et rechargement restent rapides', () async {
+      final s = service();
+      File exportOf(int n, String name) => File('${root.path}/$name.json')
+        ..writeAsStringSync(jsonEncode({
+          'Likes and Favorites': {
+            'Favorite Sounds': {
+              'FavoriteSoundList': [
+                for (var i = 0; i < n; i++)
+                  {'Date': DateTime(2026, 1, 1).add(Duration(minutes: i)).toString().substring(0, 19), 'Link': 'https://m.tiktok.com/h5/share/music/${7000000000000000000 + i}.html'},
+              ],
+            },
+          },
+        }));
+      final sw = Stopwatch()..start();
+      final r = await s.importTikTokExport(exportOf(20000, 'gros').path);
+      final importTime = sw.elapsed;
+      expect(r.sounds, 20000);
+      expect(library.tracks.length, 20000);
+
+      sw.reset();
+      library.reload();
+      final reloadTime = sw.elapsed;
+      sw.reset();
+      expect(s.soundsOf(s.accounts.single).length, 20000);
+      final listTime = sw.elapsed;
+
+      sw.reset();
+      final again = await s.importTikTokExport(exportOf(20000, 'gros').path);
+      final reimportTime = sw.elapsed;
+      expect(again.sounds, 20000);
+      expect(library.tracks.length, 20000, reason: 'aucun doublon');
+      // ignore: avoid_print
+      print('20 000 sons : import $importTime, rechargement $reloadTime, liste $listTime, réimport $reimportTime');
+      expect(importTime, lessThan(const Duration(seconds: 60)));
+      expect(reloadTime, lessThan(const Duration(seconds: 5)));
+      expect(listTime, lessThan(const Duration(seconds: 2)));
+      expect(reimportTime, lessThan(const Duration(seconds: 60)));
+    });
+
     test('lien repartagé : le son est retrouvé tout de suite, sans relire TikTok', () async {
       final s = service();
       const url = 'https://www.tiktok.com/@ami/video/7311111111111111111?is_from_webapp=1&_t=abc';

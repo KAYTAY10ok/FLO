@@ -146,7 +146,7 @@ class HomeScreen extends StatelessWidget {
                     child: InkWell(
                       onTap: () => pushPage(context, PlaylistScreen(id: p.id)),
                       child: Row(children: [
-                        Artwork(artwork: library.resolve(p.trackIds).map((t) => t.artwork).whereType<String>().firstOrNull, size: 64, radius: 0, seed: p.name, icon: Icons.queue_music_rounded),
+                        Artwork(artwork: library.firstArtwork(p.trackIds), size: 64, radius: 0, seed: p.name, icon: Icons.queue_music_rounded),
                         const SizedBox(width: 12),
                         Expanded(child: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall)),
                       ]),

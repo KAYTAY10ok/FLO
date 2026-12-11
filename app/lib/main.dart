@@ -101,6 +101,8 @@ Future<void> main() async {
   AppLifecycleListener(onResume: () {
     unawaited(inbox.run());
     accounts.resumeDownloads();
+    // Sur téléphone, FLŌ peut rester ouvert des jours : cache gardé sous la limite.
+    library.trimCloudCache();
   });
 
   runApp(MultiProvider(
