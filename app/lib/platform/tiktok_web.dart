@@ -27,7 +27,7 @@ class TikTokWeb implements TikTokBridge {
 
   /// Prépare les vues web ; faux si l'appareil n'en a pas (WebView2 absent).
   static Future<bool> init(String dataDir) async {
-    if (Platform.isIOS || Platform.isMacOS) return true;
+    if (Platform.isIOS || Platform.isMacOS || Platform.isAndroid) return true;
     if (!Platform.isWindows) return false;
     try {
       if (await WebViewEnvironment.getAvailableVersion() == null) return false;

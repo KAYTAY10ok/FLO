@@ -16,13 +16,13 @@ import 'package:material_ui/material_ui.dart';
 class IncomingLinks extends ChangeNotifier with WidgetsBindingObserver {
   IncomingLinks({MethodChannel? channel, bool? native})
       : _channel = channel ?? const MethodChannel('flo/links'),
-        _native = native ?? Platform.isIOS;
+        _native = native ?? (Platform.isIOS || Platform.isAndroid);
 
   static final instance = IncomingLinks();
 
   final MethodChannel _channel;
 
-  /// Canal natif présent (iPhone : extension de partage).
+  /// Canal natif présent (iPhone : extension de partage ; Android : écran de partage).
   final bool _native;
   final _pending = <String>[];
   final _seen = <String, DateTime>{};

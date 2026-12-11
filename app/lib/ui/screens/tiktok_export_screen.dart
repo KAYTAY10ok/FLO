@@ -17,6 +17,7 @@ import '../../platform/tiktok_web.dart';
 import '../i18n.dart';
 import '../widgets/common.dart';
 import 'add_screen.dart' show importTikTokExportFile;
+import '../../core/device.dart';
 
 /// Récupération des sons favoris par l'export officiel de TikTok, sans
 /// manipuler de fichier : la page « Télécharger tes données » s'ouvre dans
@@ -50,7 +51,7 @@ class _TikTokExportScreenState extends State<TikTokExportScreen> {
   void initState() {
     super.initState();
     // Ordinateur : export téléchargé (ici ou dans le navigateur) repéré dans Téléchargements.
-    if (!Platform.isIOS) _watch = Timer.periodic(const Duration(seconds: 4), (_) => _scan());
+    if (!isPhone) _watch = Timer.periodic(const Duration(seconds: 4), (_) => _scan());
   }
 
   @override
@@ -104,7 +105,7 @@ class _TikTokExportScreenState extends State<TikTokExportScreen> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    final desktop = !Platform.isIOS;
+    final desktop = !isPhone;
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr('Mes sons favoris TikTok', 'My TikTok favorite sounds')),

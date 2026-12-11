@@ -19,8 +19,9 @@ Future<int?> freeDiskSpace(String path) async {
       });
       return bytes;
     }
-    if (Platform.isIOS || Platform.isMacOS) {
-      return await const MethodChannel('flo/system').invokeMethod<int>('freeSpace', {'path': path});
+    if (Platform.isIOS || Platform.isMacOS || Platform.isAndroid) {
+      final free = await const MethodChannel('flo/system').invokeMethod<int>('freeSpace', {'path': path});
+      if (free != null || !Platform.isAndroid) return free;
     }
     if (Platform.isLinux || Platform.isAndroid) {
       final r = await Process.run('df', ['-Pk', path]);
@@ -36,9 +37,9 @@ Future<int?> freeDiskSpace(String path) async {
 }
 
 /// Garde l'écran allumé (et quelques secondes de plus en arrière-plan) pendant
-/// un long téléchargement, sur iPhone.
+/// un long téléchargement, sur téléphone.
 Future<void> keepAwake(bool on) async {
-  if (!Platform.isIOS) return;
+  if (!Platform.isIOS && !Platform.isAndroid) return;
   try {
     await const MethodChannel('flo/system').invokeMethod<void>('keepAwake', {'on': on});
   } catch (_) {}

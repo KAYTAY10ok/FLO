@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +11,7 @@ import '../navigation.dart';
 import '../widgets/common.dart';
 import '../theme.dart';
 import 'add_screen.dart' show OfflineCountPicker;
+import '../../core/device.dart';
 
 /// Au-delà, le téléchargement demande confirmation.
 const bigDownloadBytes = 10 * 1024 * 1024 * 1024;
@@ -187,12 +187,12 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(service.downloadStalled!, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.error)),
                   ),
-                if (Platform.isIOS)
+                if (isPhone)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                        context.tr('Garde FLŌ ouvert (l\'écran reste allumé) : l\'iPhone met en pause les apps en arrière-plan. La file reprend toute seule à la prochaine ouverture.',
-                            'Keep FLŌ open (the screen stays on): iPhone pauses background apps. The queue resumes on its own next time.'),
+                        context.tr('Garde FLŌ ouvert (l\'écran reste allumé) : le téléphone met en pause les apps en arrière-plan. La file reprend toute seule à la prochaine ouverture.',
+                            'Keep FLŌ open (the screen stays on): the phone pauses background apps. The queue resumes on its own next time.'),
                         style: muted),
                   ),
                 const SizedBox(height: 8),

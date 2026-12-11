@@ -48,14 +48,24 @@ class TikTokTips extends StatelessWidget {
         context.tr('Dans TikTok, sur un son ou une vidéo : Partager › Copier le lien. Dans FLŌ : « Coller un lien ». Le son arrive avec son nom et son image, prêt à écouter.',
             'In TikTok, on a sound or a video: Share › Copy link. In FLŌ: “Paste a link”. The sound arrives with its name and image, ready to play.'),
       ),
-      if (Platform.isIOS || !light)
+      if (Platform.isAndroid)
+        tip(
+          Icons.share_rounded,
+          context.tr('3. Encore plus simple : Partager › FLŌ', '3. Even simpler: Share › FLŌ'),
+          context.tr(
+              'Dans TikTok : Partager › Plus › FLŌ. Tu restes sur TikTok : FLŌ ajoute le son tout seul à « Envoyés à FLŌ » et te prévient. '
+                  'Astuce : garde FLŌ épinglé dans la liste de partage pour l\'avoir en premier.',
+              'In TikTok: Share › More › FLŌ. You stay on TikTok: FLŌ adds the sound to “Sent to FLŌ” on its own and lets you know. '
+                  'Tip: pin FLŌ in the share list to have it first.'),
+        )
+      else if (Platform.isIOS || !light)
         tip(
           Icons.ios_share_rounded,
           context.tr('3. Encore plus simple : Partager › FLŌ', '3. Even simpler: Share › FLŌ'),
           context.tr(
-              'Sur iPhone, dans TikTok : Partager › Autres (…) › FLŌ. FLŌ s\'ouvre et ajoute le son tout seul. '
+              'Sur iPhone, dans TikTok : Partager › Autres (…) › FLŌ. Tu restes sur TikTok : FLŌ ajoute le son tout seul à « Envoyés à FLŌ » et te prévient. '
                   'Astuce : dans la rangée des apps, touche « Plus » › Modifier et ajoute FLŌ aux favoris pour l\'avoir en premier.',
-              'On iPhone, in TikTok: Share › More (…) › FLŌ. FLŌ opens and adds the sound by itself. '
+              'On iPhone, in TikTok: Share › More (…) › FLŌ. You stay on TikTok: FLŌ adds the sound to “Sent to FLŌ” on its own and lets you know. '
                   'Tip: in the apps row, tap “More” › Edit and add FLŌ to favorites to have it first.'),
         ),
     ]);

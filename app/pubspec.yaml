@@ -60,6 +60,12 @@ dependencies:
   archive: ^4.7.1
   flutter_inappwebview: ^6.1.5
 
+dependency_overrides:
+  # Partie Android de la vue web, adaptée aux outils Android récents
+  # (voir third_party/flutter_inappwebview_android/README.md).
+  flutter_inappwebview_android:
+    path: third_party/flutter_inappwebview_android
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -122,7 +128,11 @@ flutter_launcher_icons:
   image_path: "assets/app-icon.png"
   ios: true
   remove_alpha_ios: true
-  android: false
+  android: true
+  # Icône adaptative (Android 8+) : le dessin reste dans la zone visible.
+  adaptive_icon_background: "#12162E"
+  adaptive_icon_foreground: "assets/app-icon.png"
+  min_sdk_android: 24
   windows:
     generate: true
     image_path: "assets/app-icon.png"

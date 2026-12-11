@@ -14,6 +14,7 @@ import 'backup_actions.dart';
 import 'i18n.dart';
 import 'screens/smart_import_screen.dart';
 import 'widgets/common.dart';
+import '../core/device.dart';
 
 /// Sélection de fichiers audio/vidéo. Sur iOS, les fichiers choisis sont
 /// des copies temporaires : ils sont toujours copiés dans la bibliothèque.
@@ -56,7 +57,7 @@ Future<void> importAnyFiles(BuildContext context, List<String> paths) async {
   }
   if (!context.mounted) return;
   if (media.isNotEmpty) {
-    await importWithEstimate(context, media, forceCopy: Platform.isIOS || media.any((m) => m.startsWith(library.paths.support.path)));
+    await importWithEstimate(context, media, forceCopy: isPhone || media.any((m) => m.startsWith(library.paths.support.path)));
   } else if (unknown > 0) {
     showSnack(context, context.tr('Ni musique ni export TikTok dans ce fichier', 'Neither music nor a TikTok export in this file'));
   }

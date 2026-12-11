@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +22,7 @@ import 'downloads_screen.dart';
 import 'smart_import_screen.dart';
 import 'tiktok_export_screen.dart';
 import '../theme.dart';
+import '../../core/device.dart';
 
 /// Onglet « Ajouter » : tes favoris des comptes connectés, avec nom et image,
 /// prêts à ajouter ; puis les autres sources (fichiers, Musique, dossiers…).
@@ -356,9 +356,9 @@ class _ExportCard extends StatelessWidget {
           context.tr('Sons favoris demandés à TikTok', 'Favorite sounds requested from TikTok'),
           context.tr(
               'TikTok met du temps avant d\'autoriser l\'import (quelques heures à quelques jours) : FLŌ vérifie tout seul et importe tes sons dès qu\'ils sont prêts. En attendant, ajoute tes sons par lien'
-                  '${Platform.isIOS ? ' ou avec TikTok › Partager › FLŌ' : ''}.',
+                  '${isPhone ? ' ou avec TikTok › Partager › FLŌ' : ''}.',
               'TikTok takes a while before allowing the import (a few hours to a few days): FLŌ checks on its own and imports your sounds once ready. Meanwhile, add sounds by link'
-                  '${Platform.isIOS ? ' or with TikTok › Share › FLŌ' : ''}.'),
+                  '${isPhone ? ' or with TikTok › Share › FLŌ' : ''}.'),
         ),
       DataExportState.needsUser => (
           context.tr('Ton export TikTok est prêt', 'Your TikTok export is ready'),

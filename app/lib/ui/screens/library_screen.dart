@@ -100,7 +100,9 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
               message: Platform.isIOS
                   ? context.tr('Importe des fichiers, ou dépose-les dans le dossier FLŌ de l\'app Fichiers.',
                       'Import files, or drop them into the FLŌ folder in the Files app.')
-                  : context.tr('Importe des fichiers, ajoute un dossier ou glisse-dépose ta musique ici.',
+                  : Platform.isAndroid
+                      ? context.tr('Importe la musique de ton téléphone, ou ajoute tes sons TikTok.', 'Import music from your phone, or add your TikTok sounds.')
+                      : context.tr('Importe des fichiers, ajoute un dossier ou glisse-dépose ta musique ici.',
                       'Import files, add a folder or drag and drop your music here.'),
               action: context.tr('Ajouter de la musique', 'Add music'),
               onAction: () => pushPage(context, const AddScreen()),

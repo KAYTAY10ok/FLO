@@ -275,6 +275,26 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       );
     }
 
+    // Android : le bouton Retour revient en arrière dans l'onglet, puis à
+    // l'accueil, avant de quitter (la musique continue).
+    if (Platform.isAndroid) {
+      body = PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          final nav = _navigators[_tab].currentState;
+          if (nav != null && nav.canPop()) {
+            nav.pop();
+          } else if (_tab != 0) {
+            _select(0);
+          } else {
+            SystemNavigator.pop();
+          }
+        },
+        child: body,
+      );
+    }
+
     if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
       body = DropTarget(
         onDragEntered: (_) => setState(() => _dragging = true),

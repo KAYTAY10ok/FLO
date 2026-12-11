@@ -6,11 +6,11 @@
 
 | Dossier | Contenu |
 |---------|---------|
-| `app/` | L'application Flutter (iOS + Windows) |
+| `app/` | L'application Flutter (iOS, Android, Windows) |
 | `docs/` | Cahier de conception (v1.1), spécifications d'écrans, backlog, décisions |
 | `brand/` | Icône et logo FLŌ |
 | `store/` | Fiche Microsoft Store (FR/EN) et captures |
-| `.github/workflows/` | CI (tests) et release (Windows, iOS) |
+| `.github/workflows/` | CI (tests) et release (Windows, iOS, Android) |
 
 ## Lancer l'app
 
@@ -30,17 +30,25 @@ Pour signer l'app, ouvre `app/ios/Runner.xcworkspace` dans Xcode et choisis ton 
 cd app && flutter pub get && flutter run -d windows
 ```
 
+**Android** (avec le SDK Android et Java 17) :
+
+```bash
+cd app && flutter pub get && flutter run -d android
+```
+
+Sans `app/android/key.properties`, l'APK est signé avec une clé de test (voir [docs/android.md](docs/android.md)).
+
 Tests : `cd app && flutter test`.
 
 ## Télécharger et publier
 
-Les versions prêtes à installer (installateur Windows, version portable, IPA iOS) sont dans les **Releases** du dépôt. Pour publier une version, sur le Microsoft Store (gratuit) ou sur GitHub, suis [docs/publication.md](docs/publication.md).
+Les versions prêtes à installer (installateur Windows, version portable, IPA iOS, APK Android) sont dans les **Releases** du dépôt. iPhone : [docs/iphone.md](docs/iphone.md) ; Android : [docs/android.md](docs/android.md). Pour publier une version, sur le Microsoft Store (gratuit) ou sur GitHub, suis [docs/publication.md](docs/publication.md).
 
 ## Architecture (`app/lib`)
 
 - `core/` : modèles, base SQLite (FTS5), import et tags, bibliothèque, doublons, paroles, palette, réglages
 - `player/` : file d'attente, contrôleur à deux platines (fondu AutoRemix), filtres audio, interface `Deck` (media_kit)
-- `platform/` : commandes système iOS (audio_service et audio_session) et Windows (SMTC), fenêtre et mini-lecteur Windows
+- `platform/` : commandes système iOS et Android (audio_service et audio_session) et Windows (SMTC), fenêtre et mini-lecteur Windows
 - `ui/` : écrans (accueil, bibliothèque, recherche, lecteur, réglages, statistiques, doublons, onboarding) et composants
 
 ## Aperçu

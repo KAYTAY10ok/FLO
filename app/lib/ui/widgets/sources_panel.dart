@@ -8,6 +8,7 @@ import '../navigation.dart';
 import '../screens/accounts_screen.dart';
 import '../screens/iphone_music_screen.dart';
 import '../screens/smart_import_screen.dart';
+import '../../core/device.dart';
 
 /// Toutes les façons d'ajouter de la musique, bien visibles :
 /// fichiers, musique de l'iPhone / Apple Music, dossier Musique de Windows,
@@ -56,10 +57,12 @@ class SourcesPanel extends StatelessWidget {
           title: context.tr('Fichiers', 'Files'),
           subtitle: Platform.isIOS
               ? context.tr('Depuis l\'app Fichiers, iCloud Drive…', 'From the Files app, iCloud Drive…')
-              : context.tr('MP3, FLAC, WAV… (ou glisse-dépose)', 'MP3, FLAC, WAV… (or drag and drop)'),
+              : Platform.isAndroid
+                  ? context.tr('Musique du téléphone, export TikTok (zip), Drive…', 'Music on your phone, TikTok export (zip), Drive…')
+                  : context.tr('MP3, FLAC, WAV… (ou glisse-dépose)', 'MP3, FLAC, WAV… (or drag and drop)'),
           onTap: () => importFiles(context),
         ),
-        if (!Platform.isIOS)
+        if (!isPhone)
           _Source(
             icon: Icons.create_new_folder_rounded,
             title: context.tr('Autre dossier', 'Other folder'),

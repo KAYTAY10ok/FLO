@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -255,6 +256,18 @@ class _SubjectCard extends StatelessWidget {
               OverflowBar(alignment: MainAxisAlignment.end, spacing: 8, children: [
                 TextButton(
                   onPressed: () async {
+                    if (!ios) {
+                      // Android : l'app Shazam, sinon sa page sur le Play Store.
+                      final ok = await const MethodChannel('flo/system')
+                          .invokeMethod<bool>('openApp', {'package': 'com.shazam.android'})
+                          .catchError((_) => false);
+                      if (ok != true) {
+                        await launchUrl(Uri.parse('https://play.google.com/store/apps/details?id=com.shazam.android'),
+                                mode: LaunchMode.externalApplication)
+                            .catchError((_) => false);
+                      }
+                      return;
+                    }
                     final ok = await launchUrl(Uri.parse('shazam://'), mode: LaunchMode.externalApplication).catchError((_) => false);
                     if (!ok && sheet.mounted) showSnack(sheet, context.tr('Shazam n\'est pas installé : utilise le Centre de contrôle', 'Shazam isn\'t installed: use Control Center'));
                   },
