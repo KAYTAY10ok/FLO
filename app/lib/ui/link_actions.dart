@@ -7,6 +7,7 @@ import '../core/smart_import.dart';
 import 'theme.dart';
 import '../core/models.dart';
 import '../core/library.dart';
+import '../core/share_inbox.dart';
 import '../player/player_controller.dart';
 import 'i18n.dart';
 import 'widgets/common.dart';
@@ -32,36 +33,13 @@ Future<void> addLinksFlow(BuildContext context) async {
   await addLinksText(context, text);
 }
 
-/// Ajoute les liens d'un texte (collé, ou reçu par « Partager › FLŌ »).
+/// Ajoute les liens d'un texte (collé, ou reçu par « Partager › FLŌ ») :
+/// confiés à la boîte d'envoi, qui les ajoute en arrière-plan (son jouable
+/// rangé dans « Envoyés à FLŌ » et téléchargé). Un message dit quand c'est fait.
 Future<void> addLinksText(BuildContext context, String text) async {
   if (extractUrls(text).isEmpty || !context.mounted) return;
-  final service = context.read<AccountsService>();
-  final player = context.read<PlayerController>();
-  showSnack(context, context.tr('Recherche du son…', 'Looking up the sound…'));
-  final results = await service.addLinks(text);
-  if (!context.mounted || results.isEmpty) return;
-  final tracks = [for (final r in results) ?r.track];
-  final finds = results.where((r) => r.track == null).toList();
-  if (tracks.length == 1 && finds.isEmpty) {
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    await showAddedSound(context, tracks.single);
-  } else if (tracks.isNotEmpty) {
-    showSnack(
-      context,
-      context.tr('${tracks.length} son(s) ajouté(s)${finds.isEmpty ? '' : ', ${finds.length} lien(s) à trouver'}',
-          '${tracks.length} sound(s) added${finds.isEmpty ? '' : ', ${finds.length} link(s) to find'}'),
-      action: context.tr('Écouter', 'Play'),
-      onAction: () => player.playTracks(tracks),
-    );
-  } else {
-    final why = finds.map((r) => r.error).whereType<String>().firstOrNull;
-    showSnack(
-      context,
-      why == null
-          ? context.tr('Lien ajouté à « À trouver »', 'Link added to “To find”')
-          : context.tr('Son introuvable ($why) : lien gardé dans « À trouver »', 'Sound not found ($why): link kept in “To find”'),
-    );
-  }
+  context.read<ShareInbox>().add(text);
+  showSnack(context, context.tr('Ajout en cours, tu peux continuer', 'Adding, you can keep going'));
 }
 
 /// Fiche du son qui vient d'être ajouté : image, nom, auteur, et les deux

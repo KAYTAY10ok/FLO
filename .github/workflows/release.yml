@@ -1,7 +1,7 @@
 name: Release
 
 # Publier une release vX.Y.Z sur GitHub (avec une nouvelle étiquette) construit
-# Windows et iOS, puis attache les fichiers à la release.
+# Windows, iOS et Android, puis attache les fichiers à la release.
 # Les compilations Windows et iPhone ne tournent plus à chaque envoi de code
 # (les minutes macOS comptent 10 fois) : seulement pour une release, ou à la
 # main (« Run workflow » sans étiquette) pour vérifier une branche.
@@ -31,7 +31,7 @@ on:
       platform:
         description: Ce qu'il faut reconstruire
         type: choice
-        options: [ios, windows, all]
+        options: [ios, windows, android, all]
         default: ios
       mac_runner:
         description: Machine macOS (Intel si les Mac ARM sont saturés)
@@ -54,7 +54,7 @@ env:
 jobs:
   windows:
     name: Windows (installateur, zip, MSIX)
-    if: ${{ inputs.platform != 'ios' }}
+    if: ${{ !inputs.platform || inputs.platform == 'all' || inputs.platform == 'windows' }}
     runs-on: windows-latest
     defaults:
       run:
@@ -108,7 +108,7 @@ jobs:
 
   ios:
     name: iOS (IPA non signée)
-    if: ${{ inputs.platform != 'windows' }}
+    if: ${{ !inputs.platform || inputs.platform == 'all' || inputs.platform == 'ios' }}
     # Mac Intel par défaut : les Mac ARM de GitHub sont souvent saturés (job jamais démarré).
     runs-on: ${{ inputs.mac_runner || 'macos-15-intel' }}
     defaults:
@@ -149,9 +149,70 @@ jobs:
           name: ios
           path: dist/*.ipa
 
+  android:
+    name: Android (APK)
+    if: ${{ !inputs.platform || inputs.platform == 'all' || inputs.platform == 'android' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || '' }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - name: Clé de signature
+        # La clé est dans le dépôt, chiffrée (AES-256) ; seul son mot de passe
+        # est un secret GitHub. Toutes les versions sont signées par la même
+        # clé : Android installe les mises à jour par-dessus, sans rien perdre.
+        id: key
+        env:
+          P: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$P" ]; then
+            echo "::warning::Secret ANDROID_KEYSTORE_PASSWORD absent : pas d'APK publié (voir docs/android.md)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/flo-release.jks.enc -out android/flo-release.jks -pass env:P
+          umask 077
+          printf 'storeFile=flo-release.jks\nstorePassword=%s\nkeyPassword=%s\nkeyAlias=flo\n' "$P" "$P" > android/key.properties
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - name: Compilation
+        # Sans clé (branche ou secret absent) : simple vérification, signée
+        # avec une clé de test, jamais publiée.
+        run: |
+          V=${TAG#v}
+          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --build-name=$V
+      - name: Paquets APK
+        if: ${{ steps.key.outputs.ok == 'true' }}
+        run: |
+          mkdir -p ../dist
+          OUT=build/app/outputs/flutter-apk
+          # Noms fixes : le lien « releases/latest/download/FLO-android.apk »
+          # donne toujours la dernière version.
+          cp $OUT/app-arm64-v8a-release.apk ../dist/FLO-android.apk
+          cp $OUT/app-armeabi-v7a-release.apk ../dist/FLO-android-ancien-telephone.apk
+          rm -f android/flo-release.jks android/key.properties
+          ls -la ../dist
+      - uses: actions/upload-artifact@v4
+        if: ${{ steps.key.outputs.ok == 'true' }}
+        with:
+          name: android
+          path: dist/*.apk
+
   release:
     name: Release GitHub
-    needs: [windows, ios]
+    needs: [windows, ios, android]
     # Seulement pour une release ; attache ce qui a été construit.
     if: ${{ !cancelled() && (github.event_name == 'release' || inputs.tag != '') }}
     runs-on: ubuntu-latest

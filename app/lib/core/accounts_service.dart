@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -39,13 +40,16 @@ class ExportReport {
 
 /// Résultat de l'ajout d'un lien : un titre jouable, ou un lien « à trouver ».
 class LinkAdded {
-  const LinkAdded(this.url, {this.track, this.find, this.error});
+  const LinkAdded(this.url, {this.track, this.find, this.error, this.retry = false});
   final String url;
   final Track? track;
   final Find? find;
 
   /// Pourquoi un lien TikTok n'a pas pu devenir un son jouable.
   final String? error;
+
+  /// Échec passager (réseau, TikTok injoignable) : à retenter plus tard.
+  final bool retry;
 }
 
 /// Connexion Google (fournie par la plateforme) : client et jetons.
@@ -88,7 +92,8 @@ class AccountsService extends ChangeNotifier {
 
   /// Téléchargement des sons en ligne : id du titre → `queued`, `running`, `failed:raison`.
   final cloudDownloads = <int, String>{};
-  final _cloudQueue = <int>[];
+  final _cloudQueue = <int>{};
+  final _cloudRunning = <int>{};
   bool _cloudWorking = false;
 
   final _queue = <int>[];
@@ -367,14 +372,14 @@ class AccountsService extends ChangeNotifier {
   }
 
   /// Relit sur sa page TikTok le lien audio d'un son (absent ou expiré).
-  Future<bool> refreshSound(Track t) async {
+  Future<bool> refreshSound(Track t, {bool urgent = false}) async {
     final bridge = tiktok;
     final c = library.cloudOf(t.id);
     if (bridge == null || c == null || c.platform != 'tiktok') return false;
     // Sans compte TikTok, la page publique du son suffit.
     final session = _sessionOf(c.accountId) ?? '';
     try {
-      final s = await bridge.soundFromLink(session, c.pageUrl ?? 'https://www.tiktok.com/music/son-${c.remoteId}');
+      final s = await bridge.soundFromLink(session, c.pageUrl ?? 'https://www.tiktok.com/music/son-${c.remoteId}', urgent: urgent);
       if (s?.playUrl == null) return false;
       await library.completeCloudSound(t.id, s!, fetchBytes: fetchBytes);
       return true;
@@ -457,23 +462,30 @@ class AccountsService extends ChangeNotifier {
   /// - TikTok (vidéo, son, lien court) : le son devient un titre jouable tout
   ///   de suite, avec son nom et son image, téléchargeable ensuite ;
   /// - autres liens : liste « À trouver », avec titre et miniature.
-  Future<List<LinkAdded>> addLinks(String text) async {
+  ///
+  /// Les sons trouvés sont rangés en tête de la playlist « Envoyés à FLŌ »
+  /// et téléchargés pour l'écoute hors ligne ([keep]). [urgent] : demandé
+  /// par l'utilisateur, passe devant les tâches TikTok de fond.
+  Future<List<LinkAdded>> addLinks(String text, {bool urgent = true, bool keep = true}) async {
     final out = <LinkAdded>[];
     for (final url in extractUrls(text)) {
       String? error;
+      var retry = false;
       if (detectPlatform(url) == SocialPlatform.tiktok) {
         if (tiktok == null) {
           error = 'TikTok indisponible sur cet appareil';
         } else {
           try {
-            final t = await _resolveTikTok(url);
+            final t = await _resolveTikTok(url, urgent: urgent);
             if (t != null) {
+              if (keep) keepSent([t]);
               out.add(LinkAdded(url, track: t));
               continue;
             }
             error = 'Aucun son trouvé sur cette page TikTok';
           } catch (e) {
-            error = '$e';
+            error = e is TikTokException ? e.message : '$e';
+            retry = true;
           }
         }
       }
@@ -485,17 +497,33 @@ class AccountsService extends ChangeNotifier {
           await library.fetchPreviews([f], get: previewGet, pause: Duration.zero);
         } catch (_) {}
       }
-      out.add(LinkAdded(url, find: library.finds.where((x) => x.url == key).firstOrNull, error: error));
+      out.add(LinkAdded(url, find: library.finds.where((x) => x.url == key).firstOrNull, error: error, retry: retry));
     }
     notifyListeners();
     return out;
   }
 
+  /// Playlist des sons envoyés à FLŌ (Partager › FLŌ, liens collés).
+  static const sentPlaylist = 'Envoyés à FLŌ';
+
+  /// Sons envoyés : en tête de « Envoyés à FLŌ », puis téléchargés.
+  void keepSent(List<Track> tracks) {
+    if (tracks.isEmpty) return;
+    library.prependToPlaylist(sentPlaylist, [for (final t in tracks) t.id]);
+    downloadSounds(tracks);
+  }
+
   /// Son d'un lien TikTok, ajouté à la bibliothèque comme titre en ligne.
-  Future<Track?> _resolveTikTok(String url, {int? accountId}) async {
-    final sound = await tiktok!.soundFromLink(_sessionOf(accountId) ?? '', url);
+  Future<Track?> _resolveTikTok(String url, {int? accountId, bool urgent = false}) async {
+    // Lien déjà lu (repartagé, réimporté) : le son est déjà là, sans relire TikTok.
+    final key = canonicalUrl(url);
+    final known = library.db.linkedTrack(key);
+    final existing = known == null ? null : library.byId(known);
+    if (existing != null) return existing;
+    final sound = await tiktok!.soundFromLink(_sessionOf(accountId) ?? '', url, urgent: urgent);
     if (sound == null) return null;
     final ids = await library.addCloudSounds([sound], accountId: accountId, fetchBytes: fetchBytes);
+    library.db.rememberLink(key, ids.first);
     return library.byId(ids.first);
   }
 
@@ -685,6 +713,7 @@ class AccountsService extends ChangeNotifier {
     if (sound == null) return null;
     final current = soundsOf(a);
     final ids = await library.addCloudSounds([sound], accountId: a.id, fetchBytes: fetchBytes);
+    library.db.rememberLink(canonicalUrl(url), ids.first);
     // Placé en tête des favoris du compte.
     final order = [ids.first, ...current.map((t) => t.id).where((id) => id != ids.first)];
     for (final (i, id) in order.indexed) {
@@ -722,7 +751,8 @@ class AccountsService extends ChangeNotifier {
     return _preparing[t.id] ??= () async {
       try {
         library.cloudCacheDir.createSync(recursive: true);
-        return await _fetchAudio(t, base);
+        // Écoute demandée : passe devant les tâches TikTok de fond.
+        return await _fetchAudio(t, base, urgent: true);
       } finally {
         _preparing.remove(t.id);
       }
@@ -734,7 +764,7 @@ class AccountsService extends ChangeNotifier {
   /// Récupère l'audio d'un son dans [base] + extension : lien actuel (avec les
   /// cookies TikTok), puis lien relu sur la page, puis téléchargement depuis
   /// une page TikTok. Retourne le chemin du fichier.
-  Future<String> _fetchAudio(Track t, String base) async {
+  Future<String> _fetchAudio(Track t, String base, {bool urgent = false}) async {
     String? lastFailure;
     Future<String?> attempt(String? url) async {
       if (url == null || url.isEmpty) return null;
@@ -756,7 +786,7 @@ class AccountsService extends ChangeNotifier {
 
     var path = await attempt(library.cloudOf(t.id)?.url);
     // Lien absent, expiré ou refusé : relu sur la page du son, puis nouvel essai.
-    if (path == null && await refreshSound(t)) path = await attempt(library.cloudOf(t.id)?.url);
+    if (path == null && await refreshSound(t, urgent: urgent)) path = await attempt(library.cloudOf(t.id)?.url);
     // Dernier recours : téléchargé depuis une page TikTok (cookies du site).
     final url = library.cloudOf(t.id)?.url;
     if (path == null && tiktok != null && url != null && url.isNotEmpty) {
@@ -788,56 +818,195 @@ class AccountsService extends ChangeNotifier {
       tracks.where(library.isCloud).fold(0, (sum, t) => sum + (t.durationMs > 0 ? t.durationMs ~/ 1000 * 16000 + 32000 : 1024 * 1024));
 
   /// Télécharge les sons en ligne pour l'écoute hors ligne (iPhone et PC).
+  /// La file est gardée dans la base : elle reprend au prochain lancement.
   void downloadSounds(Iterable<Track> tracks) {
+    final added = <int>[];
     for (final t in tracks) {
-      if (!library.isCloud(t) || _cloudQueue.contains(t.id) || cloudDownloads[t.id] == 'running') continue;
+      if (!library.isCloud(t) || _cloudQueue.contains(t.id) || _cloudRunning.contains(t.id)) continue;
       _cloudQueue.add(t.id);
       cloudDownloads[t.id] = 'queued';
+      added.add(t.id);
     }
+    if (added.isEmpty) return;
+    library.db.enqueueDownloads(added);
+    downloadStalled = null;
     notifyListeners();
     unawaited(_processCloud());
   }
 
-  int get cloudQueued => _cloudQueue.length + (_cloudWorking ? 1 : 0);
+  /// La file est en train de télécharger.
+  bool get soundsDownloading => _cloudWorking;
+
+  /// Sons en attente ou en cours de téléchargement.
+  int get cloudQueued => _cloudQueue.length + _cloudRunning.length;
+
+  /// Sons téléchargés depuis le début de la file actuelle (avancement).
+  int cloudDone = 0;
+
+  /// Raison d'un arrêt automatique (connexion perdue, plus de place) ; null sinon.
+  String? downloadStalled;
+
+  bool get downloadsPaused => settings.downloadsPaused;
+
+  /// Téléchargements en échec (id du titre → raison).
+  Map<int, String> get failedDownloads => {
+        for (final e in cloudDownloads.entries)
+          if (e.value.startsWith('failed:')) e.key: e.value.substring(7),
+      };
 
   void cancelSoundDownloads() {
     for (final id in _cloudQueue) {
       cloudDownloads.remove(id);
     }
     _cloudQueue.clear();
+    library.db.clearDownloadQueue();
+    cloudDone = 0;
     notifyListeners();
   }
 
-  Future<void> _processCloud() async {
-    if (_cloudWorking) return;
-    _cloudWorking = true;
+  /// Met en pause (les sons en cours se terminent) ou reprend la file.
+  void pauseDownloads(bool paused) {
+    settings.downloadsPaused = paused;
+    if (!paused) downloadStalled = null;
     notifyListeners();
-    try {
-      while (_cloudQueue.isNotEmpty) {
-        final id = _cloudQueue.removeAt(0);
+    if (!paused) unawaited(_processCloud());
+  }
+
+  /// Relance les téléchargements en échec.
+  void retryFailedDownloads() {
+    final ids = failedDownloads.keys.toList();
+    for (final id in ids) {
+      cloudDownloads.remove(id);
+    }
+    downloadSounds([for (final id in ids) ?library.byId(id)]);
+  }
+
+  /// Au lancement et au retour dans l'app : reprend la file gardée.
+  void resumeDownloads() {
+    // Connexion revenue peut-être : on retente (pas si l'espace manque).
+    if (downloadStalled != null && !downloadStalled!.startsWith('Limite')) downloadStalled = null;
+    if (_cloudQueue.isEmpty) {
+      for (final id in library.db.downloadQueue()) {
         final t = library.byId(id);
         if (t == null || !library.isCloud(t)) {
-          cloudDownloads.remove(id);
+          library.db.dequeueDownload(id);
           continue;
         }
-        cloudDownloads[id] = 'running';
-        notifyListeners();
-        try {
-          await _downloadSound(t);
-          cloudDownloads.remove(id);
-        } on DownloadException catch (e) {
-          cloudDownloads[id] = 'failed:${e.message}';
-          lastError = '« ${t.title} » : ${e.message}';
-          if (e.message.startsWith('Limite')) cancelSoundDownloads();
-        } catch (e) {
-          cloudDownloads[id] = 'failed:$e';
-          lastError = '« ${t.title} » : téléchargement impossible ($e)';
+        _cloudQueue.add(id);
+        cloudDownloads[id] = 'queued';
+      }
+    }
+    if (_cloudQueue.isNotEmpty) {
+      notifyListeners();
+      unawaited(_processCloud());
+    }
+  }
+
+  /// Appelé quand la file démarre ou s'arrête (écran gardé allumé).
+  void Function(bool busy)? onDownloading;
+
+  /// Sons téléchargés en même temps.
+  static const _parallel = 3;
+
+  Future<void> _processCloud() async {
+    if (_cloudWorking || settings.downloadsPaused) return;
+    _cloudWorking = true;
+    onDownloading?.call(true);
+    notifyListeners();
+    var failuresInRow = 0;
+    try {
+      while (_cloudQueue.isNotEmpty && !settings.downloadsPaused && downloadStalled == null) {
+        // Par paquets : les liens audio manquants sont lus en une seule page TikTok.
+        final batch = _cloudQueue.take(12).toList();
+        await _prefetchLinks(batch);
+        final pool = <Future<void>>[];
+        for (final id in batch) {
+          if (!_cloudQueue.contains(id)) continue; // annulé entre-temps
+          while (_cloudRunning.length >= _parallel) {
+            await Future.any(pool);
+          }
+          if (settings.downloadsPaused || downloadStalled != null) break;
+          late final Future<void> job;
+          job = _downloadCloud(id).then((ok) {
+            failuresInRow = ok == null ? failuresInRow : (ok ? 0 : failuresInRow + 1);
+            // Plusieurs échecs d'affilée : connexion perdue, on attend le retour.
+            if (failuresInRow >= 6 && downloadStalled == null) {
+              downloadStalled = 'Téléchargement interrompu : connexion à TikTok impossible';
+            }
+          }).whenComplete(() => pool.remove(job));
+          pool.add(job);
         }
-        notifyListeners();
+        await Future.wait(pool.toList());
       }
     } finally {
       _cloudWorking = false;
+      if (_cloudQueue.isEmpty) cloudDone = 0;
+      onDownloading?.call(false);
       notifyListeners();
+    }
+  }
+
+  /// Télécharge un son de la file : vrai si réussi, faux si échec, null si ignoré.
+  Future<bool?> _downloadCloud(int id) async {
+    _cloudQueue.remove(id);
+    final t = library.byId(id);
+    if (t == null || !library.isCloud(t)) {
+      cloudDownloads.remove(id);
+      library.db.dequeueDownload(id);
+      return null;
+    }
+    _cloudRunning.add(id);
+    cloudDownloads[id] = 'running';
+    notifyListeners();
+    try {
+      await _downloadSound(t);
+      cloudDownloads.remove(id);
+      cloudDone++;
+      return true;
+    } on DownloadException catch (e) {
+      cloudDownloads[id] = 'failed:${e.message}';
+      lastError = '« ${t.title} » : ${e.message}';
+      if (e.message.startsWith('Limite')) {
+        // Plus de place : la suite reste dans la file, en attente.
+        downloadStalled = e.message;
+        _cloudQueue.add(id);
+        cloudDownloads[id] = 'queued';
+        return null;
+      }
+      return false;
+    } catch (e) {
+      cloudDownloads[id] = 'failed:$e';
+      lastError = '« ${t.title} » : téléchargement impossible ($e)';
+      return false;
+    } finally {
+      _cloudRunning.remove(id);
+      if (cloudDownloads[id] != 'queued') library.db.dequeueDownload(id);
+      notifyListeners();
+    }
+  }
+
+  /// Liens audio des sons qui n'en ont pas encore (venus d'un export) : lus
+  /// par paquets sur une seule page TikTok plutôt qu'une page par son.
+  Future<void> _prefetchLinks(List<int> ids) async {
+    final bridge = tiktok;
+    if (bridge == null) return;
+    final byRemote = <String, int>{};
+    for (final id in ids) {
+      final c = library.cloudOf(id);
+      if (c != null && c.platform == 'tiktok' && (c.url == null || c.url!.isEmpty) && library.cachedCloudFile(library.byId(id)!) == null) {
+        byRemote[c.remoteId] = id;
+      }
+    }
+    if (byRemote.length < 2) return; // un seul : lu au téléchargement
+    final pending = <Future<void>>[];
+    try {
+      await bridge.soundsByIds(_sessionOf(library.cloudOf(byRemote.values.first)?.accountId) ?? '', byRemote.keys.toList(), (s) {
+        final id = byRemote[s.id];
+        if (id != null) pending.add(library.completeCloudSound(id, s, fetchBytes: fetchBytes));
+      });
+      await Future.wait(pending);
+    } catch (e) {
+      debugPrint('Liens audio TikTok : $e');
     }
   }
 
@@ -859,10 +1028,15 @@ class AccountsService extends ChangeNotifier {
     final name = _safeName('${t.artist.isNotEmpty ? '${t.artist} - ' : ''}${t.title}');
     final dest = p.join(library.paths.musicDir.path, '$name [tiktok-$remote]${p.extension(src)}');
     library.paths.musicDir.createSync(recursive: true);
-    File(src).copySync(dest);
     try {
-      File(src).deleteSync();
-    } catch (_) {}
+      // Même disque : déplacé, sans relire ni réécrire le son.
+      File(src).renameSync(dest);
+    } on FileSystemException {
+      File(src).copySync(dest);
+      try {
+        File(src).deleteSync();
+      } catch (_) {}
+    }
     library.attachDownloadedFile(t, dest);
     _copyToSyncFolder(dest);
   }

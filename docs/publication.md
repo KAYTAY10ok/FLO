@@ -74,6 +74,8 @@ dart run msix:create --store --identity-name "<Name>" --publisher "<Publisher>" 
 
 Le plus simple : la source SideStore (installer une fois, mises à jour en un geste, renouvellement automatique), voir [`docs/iphone.md`](iphone.md).
 
+Android : chaque release contient `FLO-android.apk`, à installer directement sur le téléphone, voir [`docs/android.md`](android.md).
+
 
 L'App Store demande l'abonnement payant. Deux façons gratuites d'installer FLŌ sur **ton** iPhone :
 

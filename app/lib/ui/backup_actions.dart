@@ -11,6 +11,7 @@ import '../core/library.dart';
 import '../core/version.dart';
 import 'i18n.dart';
 import 'widgets/common.dart';
+import '../core/device.dart';
 
 /// Sauvegarde complète (.flo) : tout FLŌ dans un fichier, à garder dans
 /// Fichiers (iCloud Drive, Sur mon iPhone) ou dans un dossier sur ordinateur.
@@ -79,15 +80,19 @@ Future<void> createFullBackup(BuildContext context) async {
   nav.pop();
   if (!context.mounted) return;
   try {
-    if (Platform.isIOS) {
-      // « Enregistrer dans Fichiers » : hors de l'app, gardé même si FLŌ est supprimée.
+    if (isPhone) {
+      // « Enregistrer dans Fichiers » (ou Drive) : hors de l'app, gardé même si FLŌ est supprimée.
       final box = context.findRenderObject() as RenderBox?;
       await SharePlus.instance.share(ShareParams(
         files: [XFile(file.path)],
         sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
       ));
       if (context.mounted) {
-        showSnack(context, context.tr('Sauvegarde prête : choisis « Enregistrer dans Fichiers »', 'Backup ready: choose “Save to Files”'));
+        showSnack(
+            context,
+            Platform.isIOS
+                ? context.tr('Sauvegarde prête : choisis « Enregistrer dans Fichiers »', 'Backup ready: choose “Save to Files”')
+                : context.tr('Sauvegarde prête : choisis où l\'enregistrer (Drive, Fichiers…)', 'Backup ready: choose where to save it (Drive, Files…)'));
       }
     } else {
       // Windows : un vrai chemin de dossier pour y copier le fichier.
@@ -106,10 +111,15 @@ Future<void> createFullBackup(BuildContext context) async {
 /// Restaure une sauvegarde : complète (.flo, appliquée au redémarrage) ou
 /// légère (.json : favoris, playlists, compteurs).
 Future<void> restoreBackupFlow(BuildContext context) async {
-  final library = context.read<Library>();
   final files = await FilePicker.pickFiles(type: FileType.any);
   final path = files.firstOrNull?.path;
   if (path == null || !context.mounted) return;
+  await restoreBackupFile(context, path);
+}
+
+/// Restaure la sauvegarde [path] (choisie, ou reçue par « Ouvrir avec FLŌ »).
+Future<void> restoreBackupFile(BuildContext context, String path) async {
+  final library = context.read<Library>();
   if (p.extension(path).toLowerCase() == '.json') {
     try {
       final n = await library.importJson(await File(path).readAsString());
@@ -153,7 +163,7 @@ Future<void> restoreBackupFlow(BuildContext context) async {
     barrierDismissible: false,
     builder: (d) => AlertDialog(
       title: Text(context.tr('Presque fini', 'Almost done')),
-      content: Text(Platform.isIOS
+      content: Text(isPhone
           ? context.tr('FLŌ va se fermer. Rouvre-le depuis l\'écran d\'accueil : tes données seront là.',
               'FLŌ will close. Reopen it from the Home Screen: your data will be there.')
           : context.tr('FLŌ va redémarrer avec tes données.', 'FLŌ will restart with your data.')),
@@ -161,7 +171,7 @@ Future<void> restoreBackupFlow(BuildContext context) async {
     ),
   );
   // Restauration au démarrage, avant l'ouverture de la bibliothèque.
-  if (!Platform.isIOS) {
+  if (!isPhone) {
     await Process.start(Platform.resolvedExecutable, const [], mode: ProcessStartMode.detached);
   }
   exit(0);

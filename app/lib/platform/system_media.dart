@@ -73,6 +73,7 @@ class _AppleSystemMedia implements SystemMedia {
         androidNotificationChannelId: 'app.flo.music.playback',
         androidNotificationChannelName: 'Lecture FLŌ',
         androidNotificationOngoing: true,
+        androidNotificationIcon: 'drawable/ic_stat_flo',
       ),
     );
     final m = _AppleSystemMedia(player, handler, session);

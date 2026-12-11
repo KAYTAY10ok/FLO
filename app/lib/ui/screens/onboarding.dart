@@ -86,7 +86,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     body: Platform.isIOS
                         ? context.tr('Apple Music et la musique déjà sur ton iPhone, tes favoris TikTok et Instagram, ou tes fichiers. Rien n\'est retéléchargé, aucun compte FLŌ n\'est nécessaire.',
                             'Apple Music and music already on your iPhone, your TikTok and Instagram favorites, or your files. Nothing is re-downloaded, no FLŌ account needed.')
-                        : context.tr('Ton dossier Musique, tes favoris TikTok et Instagram, ou tes fichiers (tu peux aussi glisser-déposer). Aucun compte FLŌ n\'est nécessaire.',
+                        : Platform.isAndroid
+                            ? context.tr('Tes favoris TikTok et Instagram, ou la musique de ton téléphone. Aucun compte FLŌ n\'est nécessaire.',
+                                'Your TikTok and Instagram favorites, or the music on your phone. No FLŌ account needed.')
+                            : context.tr('Ton dossier Musique, tes favoris TikTok et Instagram, ou tes fichiers (tu peux aussi glisser-déposer). Aucun compte FLŌ n\'est nécessaire.',
                             'Your Music folder, your TikTok and Instagram favorites, or your files (drag and drop works too). No FLŌ account needed.'),
                     child: const SourcesPanel(),
                   ),

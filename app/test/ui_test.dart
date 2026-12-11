@@ -6,16 +6,19 @@ import 'package:flo/core/database.dart';
 import 'package:flo/core/library.dart';
 import 'package:flo/core/paths.dart';
 import 'package:flo/core/settings.dart';
+import 'package:flo/core/share_inbox.dart';
 import 'package:flo/core/smart_import.dart';
 import 'package:flo/core/tiktok.dart';
 import 'package:flo/platform/incoming_links.dart';
 import 'package:flo/platform/window_service.dart';
 import 'package:flo/player/player_controller.dart';
 import 'package:flo/ui/app.dart';
+import 'package:flo/ui/link_actions.dart';
 import 'package:flo/ui/screens/accounts_screen.dart';
 import 'package:flo/ui/screens/library_screen.dart';
 import 'package:flo/ui/screens/smart_editor.dart';
 import 'package:flo/ui/screens/track_picker.dart';
+import 'package:flo/ui/shell.dart';
 import 'package:flutter/services.dart';
 import 'package:flo/ui/theme.dart';
 import 'package:flo/ui/widgets/backdrop.dart';
@@ -32,6 +35,7 @@ void main() {
   late PlayerController player;
   late Settings settings;
   late IncomingLinks links;
+  late ShareInbox inbox;
 
   Future<Widget> app({bool onboardingDone = true, bool tipsSeen = true, int tracks = 6}) async {
     SharedPreferences.setMockInitialValues({'onboardingDone': onboardingDone, 'tiktokTipsSeen': tipsSeen, 'language': 'fr', 'autoAnalyze': false});
@@ -55,6 +59,15 @@ void main() {
     library = Library(db, FloPaths.forTest(root), settings);
     player = PlayerController(library: library, settings: settings, deckFactory: FakeDeck.new);
     final adaptive = AdaptiveTheme(player, settings);
+    final accounts = AccountsService(
+      library: library,
+      settings: settings,
+      fetchBytes: (url) async => null,
+      // Téléchargement simulé : un vrai fichier audio (en-tête ID3).
+      downloadFile: (url, dest, {headers}) async => File(dest).writeAsBytesSync([...'ID3'.codeUnits, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...List.filled(2000, 7)]),
+    );
+    inbox = ShareInbox(accounts: accounts, settings: settings);
+    links.forward(inbox.add);
     return MultiProvider(providers: [
       ChangeNotifierProvider.value(value: settings),
       ChangeNotifierProvider.value(value: library),
@@ -63,7 +76,8 @@ void main() {
       ChangeNotifierProvider.value(value: WindowService.instance),
       ChangeNotifierProvider.value(value: links),
       ChangeNotifierProvider.value(value: AnalysisService(library, settings, decoder: (_, _) async => null)),
-      ChangeNotifierProvider.value(value: AccountsService(library: library, settings: settings)),
+      ChangeNotifierProvider.value(value: accounts),
+      ChangeNotifierProvider.value(value: inbox),
     ], child: const FloApp());
   }
 
@@ -310,7 +324,7 @@ void main() {
     expect(find.text('Ajouter un compte'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  testWidgets('Partager › FLŌ : le lien reçu est ajouté tout seul', (tester) async {
+  testWidgets('Partager › FLŌ (FLŌ ouvert en secours) : écran « Envoyé », ajout en arrière-plan', (tester) async {
     await setSize(tester, const Size(390, 844));
     final widget = await app();
     // Comme dans main() : à l'écoute avant runApp, donc avant le navigateur.
@@ -321,15 +335,46 @@ void main() {
     // Partage depuis une autre app : texte + lien, comme TikTok l'envoie.
     const shared = 'Regarde ça https://www.youtube.com/watch?v=abcdefghijk';
     final message = const JSONMethodCodec().encodeMethodCall(
-        MethodCall('pushRouteInformation', {'location': 'flo://add?text=${Uri.encodeQueryComponent(shared)}'}));
+        MethodCall('pushRouteInformation', {'location': 'flo://add?text=${Uri.encodeQueryComponent(shared)}&via=open'}));
     await tester.binding.defaultBinaryMessenger.handlePlatformMessage('flutter/navigation', message, (_) {});
     await tester.pumpAndSettle();
+    expect(find.text('Vidéo envoyée à FLŌ'), findsOneWidget);
+    expect(find.text('Retour à TikTok'), findsOneWidget);
     expect(library.finds.map((f) => f.url), contains('https://www.youtube.com/watch?v=abcdefghijk'));
+    // L'écran suit l'ajout (fait en arrière-plan).
     expect(find.text('Lien ajouté à « À trouver »'), findsOneWidget);
     expect(links.pending, isEmpty);
+    expect(settings.shareQueue, isEmpty, reason: 'envoi traité, plus en attente');
     // Le même partage reçu en double (canal natif + lien profond) : ajouté une fois.
     links.receive('flo://add?text=${Uri.encodeQueryComponent(shared)}');
     expect(links.pending, isEmpty);
+    await tester.tap(find.text('Rester dans FLŌ'));
+    await tester.pumpAndSettle();
+    expect(find.text('Vidéo envoyée à FLŌ'), findsNothing);
+  });
+
+  testWidgets('Partager › FLŌ en restant sur TikTok : pas d\'écran, un message quand c\'est ajouté', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app());
+    await tester.pumpAndSettle();
+    // Lien déposé dans la boîte partagée par l'extension (via=inbox).
+    links.receive('flo://add?text=${Uri.encodeQueryComponent('https://www.instagram.com/reel/ABC123/')}&via=inbox');
+    await tester.pumpAndSettle();
+    expect(find.text('Vidéo envoyée à FLŌ'), findsNothing);
+    expect(find.text('Lien ajouté à « À trouver »'), findsOneWidget);
+    expect(library.finds.map((f) => f.url), contains('https://www.instagram.com/reel/ABC123/'));
+  });
+
+  testWidgets('Lien collé : rien à attendre, ajouté en arrière-plan', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app());
+    await tester.pumpAndSettle();
+    final ctx = tester.element(find.byType(Shell));
+    await addLinksText(ctx, 'https://www.youtube.com/watch?v=zyxwvutsrqp');
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(library.finds.map((f) => f.url), contains('https://www.youtube.com/watch?v=zyxwvutsrqp'));
+    expect(find.text('Lien ajouté à « À trouver »'), findsOneWidget);
   });
 
   testWidgets('iPhone : sons favoris TikTok, écoute en ligne et curseur hors ligne', (tester) async {
@@ -364,6 +409,89 @@ void main() {
     expect(find.text('Écouter hors ligne'), findsOneWidget);
     expect(find.byType(Slider), findsOneWidget);
     expect(find.text('Tous · 3 sons'), findsOneWidget);
+  });
+
+  testWidgets('Téléchargements : depuis la bibliothèque, tout ou une sélection, avec l\'espace', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app());
+    await tester.runAsync(() => library.addCloudSounds([
+          for (var i = 0; i < 3; i++)
+            TikTokSound(id: '900$i', title: 'À garder $i', author: 'auteur$i', duration: const Duration(seconds: 40), playUrl: 'https://sf/garder$i.mp3'),
+        ]));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bibliothèque').last);
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.byTooltip('Téléchargements'));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('3 en ligne seulement (écoutés par Internet)'), findsOneWidget);
+    expect(find.text('Tout télécharger'), findsOneWidget);
+    expect(find.textContaining('3 sons · ≈'), findsOneWidget);
+
+    // Sélection : un seul son.
+    await tester.tap(find.text('Choisir des sons…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Coche des sons'), findsOneWidget);
+    await tester.tap(find.text('À garder 1'));
+    await tester.pump();
+    expect(find.textContaining('Télécharger 1 · ≈'), findsOneWidget);
+    final picked = library.tracks.firstWhere((t) => t.title == 'À garder 1');
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('download-selected')));
+      for (var i = 0; i < 100 && library.isCloud(library.byId(picked.id)!); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pumpAndSettle();
+    expect(library.isCloud(library.byId(picked.id)!), isFalse, reason: 'téléchargé');
+    expect(find.text('2 en ligne seulement (écoutés par Internet)'), findsOneWidget);
+    expect(find.text('1 sons sur l\'appareil'), findsOneWidget);
+    expect(library.db.downloadQueue(), isEmpty);
+  });
+
+  testWidgets('Onglet Reconnaître (téléphone) : ce que TikTok sait, Shazam, YouTube, vrai titre', (tester) async {
+    await setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(await app());
+    late List<int> ids;
+    await tester.runAsync(() async {
+      ids = await library.addCloudSounds([
+        const TikTokSound(id: '9100', title: 'son original - ami', author: 'ami', duration: Duration(seconds: 20), playUrl: 'https://sf/orig.mp3'),
+        const TikTokSound(id: '9101', title: 'Nuit Bleue', author: 'Lune Rouge', album: 'Lune', duration: Duration(seconds: 20), playUrl: 'https://sf/nuit.mp3'),
+      ]);
+    });
+    library.prependToPlaylist(AccountsService.sentPlaylist, [ids[0], ids[1]]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reconnaître'));
+    await tester.pumpAndSettle();
+    expect(find.text('son original - ami'), findsOneWidget);
+    expect(find.textContaining('Son original : TikTok ne sait pas'), findsOneWidget);
+    expect(find.text('Chercher sur YouTube'), findsNothing, reason: 'rien à chercher sans nom');
+
+    await tester.tap(find.byKey(const ValueKey('recognize-shazam')));
+    await tester.pumpAndSettle();
+    expect(find.text('Reconnaître avec Shazam'), findsOneWidget);
+    expect(find.text('Ouvrir l\'app Shazam'), findsOneWidget);
+    await tester.tap(find.text('Compris'));
+    await tester.pumpAndSettle();
+
+    // Vrai titre noté après Shazam.
+    await tester.tap(find.text('Noter le vrai titre'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Soleil Froid');
+    await tester.enterText(find.byType(TextField).last, 'Les Vagues');
+    await tester.tap(find.text('Enregistrer'));
+    await tester.pumpAndSettle();
+    expect(library.byId(ids[0])!.title, 'Soleil Froid');
+    expect(library.byId(ids[0])!.artist, 'Les Vagues');
+    expect(find.text('Chercher sur YouTube'), findsOneWidget);
+
+    // Autre son : musique du catalogue TikTok.
+    await tester.tap(find.text('Nuit Bleue'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('TikTok connaît cette musique'), findsOneWidget);
   });
 
   testWidgets('Premier lancement : introduction puis accueil', (tester) async {

@@ -265,7 +265,9 @@ abstract class TikTokBridge {
   Future<List<TikTokSound>> favoriteSounds(String session, TikTokProfile who, {int? max, void Function(int count)? progress});
 
   /// Son d'une page `tiktok.com/music/…` (ou d'un lien de vidéo).
-  Future<TikTokSound?> soundFromLink(String session, String url);
+  /// [urgent] : demandé par l'utilisateur (partage, lien collé), passe
+  /// devant les tâches de fond.
+  Future<TikTokSound?> soundFromLink(String session, String url, {bool urgent = false});
 
   /// En-têtes à joindre pour télécharger [url] (cookies TikTok du navigateur).
   Future<Map<String, String>> requestHeaders(String url) async => const {};

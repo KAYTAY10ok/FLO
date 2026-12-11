@@ -404,7 +404,6 @@ Future<void> importSavedVideos(BuildContext context) async {
 /// Export officiel TikTok (Paramètres › Télécharger tes données) ou Instagram
 /// (Espace comptes › Télécharger tes informations) : ZIP, JSON ou TXT.
 Future<void> importSocialExport(BuildContext context) async {
-  final library = context.read<Library>();
   final ok = await showDialog<bool>(
     context: context,
     builder: (d) => AlertDialog(
@@ -425,10 +424,17 @@ Future<void> importSocialExport(BuildContext context) async {
     ),
   );
   if (ok != true || !context.mounted) return;
-  final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['zip', 'json', 'txt']);
+  // Tout type de fichier : sur iPhone, un filtre par extension grise parfois
+  // le ZIP de l'export. Le contenu est vérifié ensuite.
+  final files = await FilePicker.pickFiles(type: FileType.any);
   final path = files.firstOrNull?.path;
   if (path == null || !context.mounted) return;
+  await importSocialExportFile(context, path);
+}
 
+/// Importe un export TikTok ou Instagram déjà choisi (ZIP, JSON ou TXT).
+Future<void> importSocialExportFile(BuildContext context, String path) async {
+  final library = context.read<Library>();
   List<FindEntry> entries;
   try {
     entries = readSocialExport(path);

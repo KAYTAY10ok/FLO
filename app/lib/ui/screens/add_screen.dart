@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +9,6 @@ import '../../core/accounts_service.dart';
 import '../../core/library.dart';
 import '../../core/models.dart';
 import '../../core/smart_import.dart';
-import '../../core/storage.dart';
 import '../../core/tiktok.dart' show DataExportState;
 import '../../player/player_controller.dart';
 import '../i18n.dart';
@@ -20,9 +18,11 @@ import '../widgets/common.dart';
 import '../widgets/sources_panel.dart';
 import '../widgets/tiktok_tips.dart';
 import 'accounts_screen.dart';
+import 'downloads_screen.dart';
 import 'smart_import_screen.dart';
 import 'tiktok_export_screen.dart';
 import '../theme.dart';
+import '../../core/device.dart';
 
 /// Onglet « Ajouter » : tes favoris des comptes connectés, avec nom et image,
 /// prêts à ajouter ; puis les autres sources (fichiers, Musique, dossiers…).
@@ -184,9 +184,9 @@ class AddScreen extends StatelessWidget {
               ),
               if (service.cloudQueued > 0)
                 FilledButton.tonalIcon(
-                  onPressed: service.cancelSoundDownloads,
-                  icon: const Icon(Icons.stop_rounded),
-                  label: Text(context.tr('Arrêter (${service.cloudQueued})', 'Stop (${service.cloudQueued})')),
+                  onPressed: () => pushPage(context, const DownloadsScreen()),
+                  icon: const Icon(Icons.downloading_rounded),
+                  label: Text(context.tr('Téléchargements (${service.cloudQueued})', 'Downloads (${service.cloudQueued})')),
                 )
               else if (offline < sounds.length)
                 FilledButton.tonalIcon(
@@ -356,9 +356,9 @@ class _ExportCard extends StatelessWidget {
           context.tr('Sons favoris demandés à TikTok', 'Favorite sounds requested from TikTok'),
           context.tr(
               'TikTok met du temps avant d\'autoriser l\'import (quelques heures à quelques jours) : FLŌ vérifie tout seul et importe tes sons dès qu\'ils sont prêts. En attendant, ajoute tes sons par lien'
-                  '${Platform.isIOS ? ' ou avec TikTok › Partager › FLŌ' : ''}.',
+                  '${isPhone ? ' ou avec TikTok › Partager › FLŌ' : ''}.',
               'TikTok takes a while before allowing the import (a few hours to a few days): FLŌ checks on its own and imports your sounds once ready. Meanwhile, add sounds by link'
-                  '${Platform.isIOS ? ' or with TikTok › Share › FLŌ' : ''}.'),
+                  '${isPhone ? ' or with TikTok › Share › FLŌ' : ''}.'),
         ),
       DataExportState.needsUser => (
           context.tr('Ton export TikTok est prêt', 'Your TikTok export is ready'),
@@ -443,7 +443,9 @@ class _ExportCard extends StatelessWidget {
 
 /// Importe l'export TikTok (ZIP ou JSON) : sons favoris du compte.
 Future<void> importFavoriteSounds(BuildContext context, Account? a) async {
-  final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['zip', 'json', 'txt']);
+  // Tout type de fichier : sur iPhone, un filtre par extension grise parfois
+  // le ZIP de l'export. Le contenu est vérifié ensuite.
+  final files = await FilePicker.pickFiles(type: FileType.any);
   final path = files.firstOrNull?.path;
   if (path == null || !context.mounted) return;
   await importTikTokExportFile(context, path, into: a);
@@ -689,14 +691,8 @@ Future<void> showOfflineSheet(BuildContext context, Account a) async {
   final library = context.read<Library>();
   final todo = service.soundsOf(a).where(library.isCloud).toList();
   if (todo.isEmpty) return;
-  final free = await freeDiskSpace(library.paths.musicDir.path);
-  final limit = library.storageLimitBytes;
-  int? room;
-  if (free != null) room = free - minDeviceFreeBytes;
-  if (limit != null) {
-    final left = limit - library.libraryUsedBytes;
-    room = room == null ? left : (left < room ? left : room);
-  }
+  // Place sur l'appareil ; la limite de FLŌ, elle, est relevée sur confirmation.
+  final room = await deviceRoom(library);
   if (!context.mounted) return;
   final pick = await showModalBottomSheet<int>(
     context: context,
@@ -708,7 +704,7 @@ Future<void> showOfflineSheet(BuildContext context, Account a) async {
       sizeOf: (n) => service.estimateBytes(todo.take(n)),
     ),
   );
-  if (pick != null && pick > 0) service.downloadSounds(todo.take(pick));
+  if (pick != null && pick > 0 && context.mounted) await confirmDownload(context, todo.take(pick).toList());
 }
 
 /// Curseur « combien de sons hors ligne » : glisse de gauche à droite.

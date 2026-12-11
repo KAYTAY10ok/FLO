@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -10,16 +11,18 @@ import '../core/backup.dart';
 import '../core/models.dart';
 import '../core/library.dart';
 import '../core/settings.dart';
+import '../core/share_inbox.dart';
 import '../platform/incoming_links.dart';
 import '../platform/window_service.dart';
 import '../player/player_controller.dart';
 import 'i18n.dart';
 import 'import_actions.dart';
-import 'link_actions.dart';
 import 'theme.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
+import 'screens/recognize_screen.dart';
 import 'screens/search_screen.dart';
+import 'screens/sent_screen.dart';
 import 'screens/settings_screen.dart';
 import 'widgets/common.dart';
 import 'widgets/mini_player.dart';
@@ -35,7 +38,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _tab = 0;
-  final _navigators = List.generate(4, (_) => GlobalKey<NavigatorState>());
+  final _navigators = List.generate(5, (_) => GlobalKey<NavigatorState>());
   final _searchFocus = FocusNode();
   bool _dragging = false;
   String? _shownError;
@@ -45,6 +48,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     const LibraryScreen(),
     SearchScreen(focus: _searchFocus),
     const SettingsScreen(),
+    const RecognizeScreen(),
   ];
 
   @override
@@ -53,8 +57,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     context.read<PlayerController>().addListener(_onPlayer);
     context.read<AccountsService>().addListener(_onAccounts);
     WidgetsBinding.instance.addObserver(this);
-    // Liens reçus par « Partager › FLŌ » (y compris celui qui a ouvert l'app).
+    // « Partager › FLŌ » : écran « Envoyé » si l'extension a dû ouvrir FLŌ,
+    // et un message quand chaque envoi est ajouté (en arrière-plan).
     _links = context.read<IncomingLinks>()..addListener(_onLinks);
+    _inbox = context.read<ShareInbox>()..addListener(_onInbox);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _onLinks();
       _notices();
@@ -74,25 +80,44 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       settings.tiktokTipsSeen = true;
       showTikTokTips(context);
     }
+    // iPhone : autorisation des notifications « son ajouté » (envois traités
+    // pendant que FLŌ est en arrière-plan). Demandée une seule fois.
+    if (!settings.notificationsAsked) {
+      settings.notificationsAsked = true;
+      _links.requestNotifications();
+    }
   }
 
   late final IncomingLinks _links;
-  bool _addingLinks = false;
+  late final ShareInbox _inbox;
+  bool _sentShown = false;
+  ShareResult? _shownResult;
 
-  /// Lien partagé depuis TikTok (ou ailleurs) : ajouté comme un lien collé.
-  Future<void> _onLinks() async {
-    if (_addingLinks || !mounted) return;
-    _addingLinks = true;
-    try {
-      while (mounted && _links.pending.isNotEmpty) {
-        for (final text in _links.take()) {
-          if (!mounted) break;
-          await addLinksText(context, text);
-        }
-      }
-    } finally {
-      _addingLinks = false;
-    }
+  /// FLŌ ouvert par « Partager › FLŌ » : écran « Envoyé » avec retour à TikTok.
+  void _onLinks() {
+    if (!mounted) return;
+    // « Ouvrir avec FLŌ » : chaque fichier va au bon endroit (export TikTok…).
+    final files = _links.takeFiles();
+    if (files.isNotEmpty) importAnyFiles(context, files);
+    if (!_links.openedByShare || _sentShown) return;
+    _links.openedByShare = false;
+    _sentShown = true;
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const SentScreen())).whenComplete(() => _sentShown = false);
+  }
+
+  /// Envoi ajouté : message avec « Écouter » (pas d'écran à fermer).
+  void _onInbox() {
+    final r = _inbox.last;
+    if (r == null || identical(r, _shownResult) || !mounted) return;
+    _shownResult = r;
+    if (_sentShown) return; // l'écran « Envoyé » affiche déjà le résultat
+    final english = context.isEnglish;
+    showSnack(
+      context,
+      r.message(english: english),
+      action: r.ok ? context.tr('Écouter', 'Play') : null,
+      onAction: r.ok ? () => context.read<PlayerController>().playTracks(r.tracks) : null,
+    );
   }
 
   /// Au retour dans l'app (iPhone) : fichiers reçus via « Ouvrir avec FLŌ » ou
@@ -101,6 +126,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || !Platform.isIOS) return;
     final library = context.read<Library>();
+    // Export TikTok déposé dans le dossier FLŌ de l'app Fichiers : importé.
+    context.read<AccountsService>().scanForTikTokExport(folders: [library.paths.documents]);
     library.rescan().then((p) {
       if (p == null || !mounted) return;
       final overLimit = library.storageLimitBytes != null && library.libraryUsedBytes > library.storageLimitBytes!;
@@ -116,6 +143,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   void dispose() {
     _links.removeListener(_onLinks);
+    _inbox.removeListener(_onInbox);
     WidgetsBinding.instance.removeObserver(this);
     _searchFocus.dispose();
     super.dispose();
@@ -156,17 +184,22 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (i == 2) Future.delayed(const Duration(milliseconds: 50), _searchFocus.requestFocus);
   }
 
-  List<(IconData, IconData, String)> _destinations(BuildContext context) => [
+  List<(IconData, IconData, String)> _destinations(BuildContext context, {bool phone = false}) => [
         (Icons.home_outlined, Icons.home_rounded, context.tr('Accueil', 'Home')),
         (Icons.library_music_outlined, Icons.library_music_rounded, context.tr('Bibliothèque', 'Library')),
         (Icons.search_rounded, Icons.manage_search_rounded, context.tr('Recherche', 'Search')),
         (Icons.settings_outlined, Icons.settings_rounded, context.tr('Réglages', 'Settings')),
+        // Téléphone seulement : reconnaître un son (Shazam du téléphone).
+        if (phone) (Icons.graphic_eq_outlined, Icons.graphic_eq_rounded, context.tr('Reconnaître', 'Recognize')),
       ];
+
+  /// Onglet « Reconnaître » : sur iPhone et Android.
+  static bool get _phone => defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android;
 
   Widget _content() => IndexedStack(
         index: _tab,
         children: [
-          for (var i = 0; i < 4; i++)
+          for (var i = 0; i < _pages.length; i++)
             HeroControllerScope.none(
               child: Navigator(
                 key: _navigators[i],
@@ -207,7 +240,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (mini) return CallbackShortcuts(bindings: _shortcuts(), child: const Focus(autofocus: true, child: MiniWindow()));
 
     final desktop = isDesktopLayout(context);
-    final dest = _destinations(context);
+    final dest = _destinations(context, phone: !desktop && _phone);
+    if (_tab >= dest.length) _tab = 0;
     Widget body;
     if (desktop) {
       body = Scaffold(
@@ -238,6 +272,26 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           const MiniPlayer(),
           _GlassDock(selected: _tab, onSelect: _select, items: dest),
         ]),
+      );
+    }
+
+    // Android : le bouton Retour revient en arrière dans l'onglet, puis à
+    // l'accueil, avant de quitter (la musique continue).
+    if (Platform.isAndroid) {
+      body = PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          final nav = _navigators[_tab].currentState;
+          if (nav != null && nav.canPop()) {
+            nav.pop();
+          } else if (_tab != 0) {
+            _select(0);
+          } else {
+            SystemNavigator.pop();
+          }
+        },
+        child: body,
       );
     }
 
@@ -319,6 +373,10 @@ class _GlassDock extends StatelessWidget {
     final track = context.select<PlayerController, Track?>((p) => p.current);
     final playing = context.select<PlayerController, bool>((p) => p.playing);
     final scheme = Theme.of(context).colorScheme;
+    // Quatre onglets : deux de chaque côté. Cinq : Accueil, Bibliothèque,
+    // Recherche | pochette | Reconnaître, Réglages.
+    final left = items.length > 4 ? const [0, 1, 2] : const [0, 1];
+    final right = items.length > 4 ? const [4, 3] : const [2, 3];
     return Glass(
       radius: 0,
       border: false,
@@ -329,8 +387,7 @@ class _GlassDock extends StatelessWidget {
           child: SizedBox(
             height: 56,
             child: Row(children: [
-              _tab(context, 0),
-              _tab(context, 1),
+              for (final i in left) _tab(context, i),
               Semantics(
                 button: true,
                 label: track == null ? context.tr('Tout lire', 'Play all') : context.tr('Ouvrir le lecteur', 'Open player'),
@@ -361,8 +418,7 @@ class _GlassDock extends StatelessWidget {
                   ),
                 ),
               ),
-              _tab(context, 2),
-              _tab(context, 3),
+              for (final i in right) _tab(context, i),
             ]),
           ),
         ),

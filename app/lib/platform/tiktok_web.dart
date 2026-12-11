@@ -27,7 +27,7 @@ class TikTokWeb implements TikTokBridge {
 
   /// Prépare les vues web ; faux si l'appareil n'en a pas (WebView2 absent).
   static Future<bool> init(String dataDir) async {
-    if (Platform.isIOS || Platform.isMacOS) return true;
+    if (Platform.isIOS || Platform.isMacOS || Platform.isAndroid) return true;
     if (!Platform.isWindows) return false;
     try {
       if (await WebViewEnvironment.getAvailableVersion() == null) return false;
@@ -42,12 +42,35 @@ class TikTokWeb implements TikTokBridge {
   static CookieManager get _cookies => CookieManager.instance(webViewEnvironment: environment);
 
   /// Un seul accès à la fois (les cookies sont partagés entre les vues web).
-  Future<void> _lock = Future.value();
+  /// Les demandes urgentes (son partagé ou collé) passent devant les tâches
+  /// de fond (détails de milliers de sons, export…).
+  final _urgent = <Future<void> Function()>[];
+  final _normal = <Future<void> Function()>[];
+  bool _running = false;
 
-  Future<T> _exclusive<T>(Future<T> Function() work) {
-    final run = _lock.then((_) => work());
-    _lock = run.then((_) {}, onError: (_) {});
-    return run;
+  Future<T> _exclusive<T>(Future<T> Function() work, {bool urgent = false}) {
+    final done = Completer<T>();
+    (urgent ? _urgent : _normal).add(() async {
+      try {
+        done.complete(await work());
+      } catch (e, s) {
+        done.completeError(e, s);
+      }
+    });
+    _pump();
+    return done.future;
+  }
+
+  Future<void> _pump() async {
+    if (_running) return;
+    _running = true;
+    try {
+      while (_urgent.isNotEmpty || _normal.isNotEmpty) {
+        await (_urgent.isNotEmpty ? _urgent.removeAt(0) : _normal.removeAt(0))();
+      }
+    } finally {
+      _running = false;
+    }
   }
 
   // ------------------------------------------------------------ Session
@@ -163,7 +186,7 @@ class TikTokWeb implements TikTokBridge {
 ''';
 
   /// Ouvre [url] dans une vue web cachée, avec la session, et exécute [work].
-  Future<T> _page<T>(String session, String url, Future<T> Function(_Page page) work, {bool mobile = false, void Function(DownloadStartRequest request)? onDownload}) => _exclusive(() async {
+  Future<T> _page<T>(String session, String url, Future<T> Function(_Page page) work, {bool mobile = false, bool urgent = false, void Function(DownloadStartRequest request)? onDownload}) => _exclusive(urgent: urgent, () async {
         await _restore(session);
         final loaded = Completer<void>();
         final view = HeadlessInAppWebView(
@@ -458,7 +481,7 @@ class TikTokWeb implements TikTokBridge {
   }
 
   @override
-  Future<TikTokSound?> soundFromLink(String session, String url) => _page(session, url, (page) async {
+  Future<TikTokSound?> soundFromLink(String session, String url, {bool urgent = false}) => _page(session, url, urgent: urgent, (page) async {
         // Lien court (vm.tiktok.com) : la page suit la redirection ; on attend
         // les données de la vidéo ou du son, quelques secondes au plus.
         for (var i = 0; i < 12; i++) {

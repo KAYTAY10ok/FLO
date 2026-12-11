@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -27,6 +26,7 @@ import 'accounts_screen.dart';
 import 'duplicates_screen.dart';
 import 'onboarding.dart';
 import 'stats_screen.dart';
+import '../../core/device.dart';
 
 /// Réglages (E7). Chaque section a un bouton « Réinitialiser ».
 class SettingsScreen extends StatelessWidget {
@@ -255,7 +255,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 section: 'library',
                 children: [
-                  if (!Platform.isIOS)
+                  if (!isPhone)
                     ListTile(
                       title: Text(context.tr('À l\'import', 'On import')),
                       subtitle: SegmentedButton<ImportMode>(
@@ -274,7 +274,7 @@ class SettingsScreen extends StatelessWidget {
                         onSelectionChanged: (v) => s.importMode = v.first,
                       ),
                     ),
-                  if (!Platform.isIOS) ...[
+                  if (!isPhone) ...[
                     ListTile(
                       leading: const Icon(Icons.create_new_folder_outlined),
                       title: Text(

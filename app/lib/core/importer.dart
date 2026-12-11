@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:archive/archive_io.dart';
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
@@ -13,6 +14,47 @@ const videoExtensions = {'mp4', 'm4v', 'mov', 'mkv', 'webm'};
 bool isSupportedMedia(String path) {
   final ext = p.extension(path).toLowerCase().replaceFirst('.', '');
   return audioExtensions.contains(ext) || videoExtensions.contains(ext);
+}
+
+/// Nombre de titres audio/vidéo dans un ZIP (sans rien extraire).
+int zipMediaCount(String zipPath) {
+  InputFileStream? input;
+  try {
+    input = InputFileStream(zipPath);
+    return ZipDecoder().decodeStream(input).files.where((f) => f.isFile && _zipMedia(f.name)).length;
+  } catch (_) {
+    return 0;
+  } finally {
+    input?.closeSync();
+  }
+}
+
+bool _zipMedia(String name) => isSupportedMedia(name) && !name.contains('__MACOSX') && !p.basename(name).startsWith('.');
+
+/// Extrait les titres audio/vidéo d'un ZIP dans [destDir] (noms seuls, sans
+/// les dossiers du ZIP : rien ne peut sortir de [destDir]).
+List<String> extractMediaFromZip(String zipPath, String destDir) {
+  final input = InputFileStream(zipPath);
+  try {
+    final archive = ZipDecoder().decodeStream(input);
+    Directory(destDir).createSync(recursive: true);
+    final out = <String>[];
+    for (final f in archive.files) {
+      if (!f.isFile || !_zipMedia(f.name)) continue;
+      final name = p.basename(f.name.replaceAll('\\', '/'));
+      var dest = p.join(destDir, name);
+      for (var n = 2; File(dest).existsSync(); n++) {
+        dest = p.join(destDir, '${p.basenameWithoutExtension(name)} ($n)${p.extension(name)}');
+      }
+      final o = OutputFileStream(dest);
+      f.writeContent(o);
+      o.closeSync();
+      out.add(dest);
+    }
+    return out;
+  } finally {
+    input.closeSync();
+  }
 }
 
 /// Résultat brut de l'analyse d'un fichier (transférable entre isolates).

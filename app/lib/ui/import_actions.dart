@@ -4,28 +4,63 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'package:path/path.dart' as p;
+
 import '../core/importer.dart';
 import '../core/library.dart';
+import '../core/import_kind.dart';
 import '../core/storage.dart';
+import 'backup_actions.dart';
 import 'i18n.dart';
+import 'screens/smart_import_screen.dart';
 import 'widgets/common.dart';
+import '../core/device.dart';
 
 /// Sélection de fichiers audio/vidéo. Sur iOS, les fichiers choisis sont
 /// des copies temporaires : ils sont toujours copiés dans la bibliothèque.
+///
+/// Tout type de fichier est accepté : un export TikTok (ZIP, JSON), une
+/// sauvegarde FLŌ ou un ZIP de musique est reconnu et va au bon endroit.
 Future<void> importFiles(BuildContext context) async {
   final files = await FilePicker.pickFiles(
     dialogTitle: context.tr('Importer de la musique', 'Import music'),
     type: FileType.any,
   );
   if (!context.mounted) return;
-  final paths = files.map((f) => f.path).whereType<String>().where(isSupportedMedia).toList();
-  if (paths.isEmpty) {
-    if (files.isNotEmpty) {
-      showSnack(context, context.tr('Aucun fichier audio reconnu', 'No supported audio file'));
+  await importAnyFiles(context, files.map((f) => f.path).whereType<String>().toList());
+}
+
+/// Fichiers choisis ou reçus (« Ouvrir avec FLŌ ») : chacun va au bon endroit.
+/// - audio, vidéo → bibliothèque ;
+/// - export TikTok ou Instagram (ZIP, JSON, TXT) → sons favoris, liens ;
+/// - sauvegarde FLŌ (.flo) → restauration ;
+/// - ZIP de musique → titres extraits puis importés.
+Future<void> importAnyFiles(BuildContext context, List<String> paths) async {
+  final library = context.read<Library>();
+  final media = <String>[];
+  var unknown = 0;
+  for (final path in paths) {
+    if (!context.mounted) return;
+    switch (classifyImport(path)) {
+      case ImportKind.media:
+        media.add(path);
+      case ImportKind.backup:
+        await restoreBackupFile(context, path);
+      case ImportKind.socialExport:
+        await importSocialExportFile(context, path);
+      case ImportKind.musicZip:
+        final dir = p.join(library.paths.support.path, 'zip-${DateTime.now().millisecondsSinceEpoch}');
+        media.addAll(extractMediaFromZip(path, dir));
+      case ImportKind.unknown:
+        unknown++;
     }
-    return;
   }
-  await importWithEstimate(context, paths, forceCopy: Platform.isIOS);
+  if (!context.mounted) return;
+  if (media.isNotEmpty) {
+    await importWithEstimate(context, media, forceCopy: isPhone || media.any((m) => m.startsWith(library.paths.support.path)));
+  } else if (unknown > 0) {
+    showSnack(context, context.tr('Ni musique ni export TikTok dans ce fichier', 'Neither music nor a TikTok export in this file'));
+  }
 }
 
 /// Affiche l'espace nécessaire avant d'importer, et bloque au-delà de la

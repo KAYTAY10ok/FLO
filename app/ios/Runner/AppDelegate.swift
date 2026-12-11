@@ -3,6 +3,7 @@ import AuthenticationServices
 import Flutter
 import MediaPlayer
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -24,10 +25,13 @@ import UIKit
   }
 }
 
-/// Liens « flo://add?text=… » ouverts par l'extension de partage (TikTok ›
-/// Partager › FLŌ). Gardés ici jusqu'à ce que FLŌ les lise (canal
-/// « flo/links », méthode « take ») : rien n'est perdu quand le lien ouvre
-/// l'app, même si son démarrage prend quelques secondes.
+/// Envois de « Partager › FLŌ » (TikTok, YouTube, Safari…), lus par FLŌ
+/// sur le canal « flo/links » (méthode « take ») :
+/// - déposés dans la boîte partagée ([FloInbox]) pendant qu'on reste sur
+///   TikTok, lus dès que FLŌ tourne (signal immédiat si la musique joue) ;
+/// - ou, en secours, liens « flo://add?text=… » qui ouvrent FLŌ, gardés
+///   ici jusqu'à ce que FLŌ les lise (rien n'est perdu au démarrage).
+/// Aussi : notifications « son ajouté » quand FLŌ est en arrière-plan.
 final class FloLinksPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate {
   private static var pending: [String] = []
   private var channel: FlutterMethodChannel?
@@ -38,24 +42,98 @@ final class FloLinksPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelega
     instance.channel = channel
     registrar.addMethodCallDelegate(instance, channel: channel)
     registrar.addSceneDelegate(instance)
+    // FLŌ lit la boîte : l'extension peut y déposer sans ouvrir FLŌ.
+    FloInbox.markAppSeen()
+    instance.listen()
+  }
+
+  /// Signal de l'extension : un envoi attend (FLŌ en fond, musique en cours).
+  private func listen() {
+    CFNotificationCenterAddObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(),
+      Unmanaged.passUnretained(self).toOpaque(),
+      { _, observer, _, _, _ in
+        guard let observer = observer else { return }
+        let plugin = Unmanaged<FloLinksPlugin>.fromOpaque(observer).takeUnretainedValue()
+        DispatchQueue.main.async { plugin.inboxChanged() }
+      },
+      FloInbox.signal as CFString,
+      nil,
+      .deliverImmediately)
+  }
+
+  private func inboxChanged() {
+    if !(FloInbox.read()?.items.isEmpty ?? true) {
+      channel?.invokeMethod("available", arguments: nil)
+    }
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any] ?? [:]
     switch call.method {
     case "take":
-      result(FloLinksPlugin.pending)
+      let inbox = FloInbox.take().compactMap(FloLinksPlugin.link)
+      result(FloLinksPlugin.pending + inbox)
       FloLinksPlugin.pending.removeAll()
+    case "notify":
+      notify(title: args["title"] as? String ?? "FLŌ", body: args["body"] as? String ?? "")
+      result(nil)
+    case "requestNotifications":
+      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        DispatchQueue.main.async { result(granted) }
+      }
     default:
       result(FlutterMethodNotImplemented)
     }
   }
 
+  /// Texte déposé par l'extension → lien lu par FLŌ (« via=inbox » : sans
+  /// écran « Envoyé », on est resté sur TikTok).
+  private static func link(_ text: String) -> String? {
+    // Tout encodé sauf a-z, 0-9 et « -._~ » (comme l'extension) : relu à l'identique.
+    let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+    guard let encoded = text.addingPercentEncoding(withAllowedCharacters: unreserved) else { return nil }
+    return "flo://add?text=\(encoded)&via=inbox"
+  }
+
+  private func notify(title: String, body: String) {
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.body = body
+    content.sound = nil
+    let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+    UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+  }
+
   private func receive(_ urls: [URL]) -> Bool {
-    let ours = urls.filter { $0.scheme?.lowercased() == "flo" }
-    guard !ours.isEmpty else { return false }
-    FloLinksPlugin.pending.append(contentsOf: ours.map { $0.absoluteString })
+    let ours = urls.filter { $0.scheme?.lowercased() == "flo" }.map { $0.absoluteString }
+    // « Ouvrir avec FLŌ » (Fichiers…) : export TikTok, sauvegarde, musique.
+    let files = urls.filter { $0.isFileURL }.compactMap(FloLinksPlugin.copyIn)
+    guard !ours.isEmpty || !files.isEmpty else { return false }
+    FloLinksPlugin.pending.append(contentsOf: ours + files.map { $0.absoluteString })
     channel?.invokeMethod("available", arguments: nil)
     return true
+  }
+
+  /// Copie (ou déplace, s'il est dans « Inbox ») un fichier reçu dans un
+  /// dossier temporaire de FLŌ, lisible ensuite sans autorisation spéciale.
+  private static func copyIn(_ url: URL) -> URL? {
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("Recus", isDirectory: true)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let dest = dir.appendingPathComponent(url.lastPathComponent)
+    try? FileManager.default.removeItem(at: dest)
+    do {
+      if url.path.contains("/Documents/Inbox/") {
+        try FileManager.default.moveItem(at: url, to: dest)
+      } else {
+        try FileManager.default.copyItem(at: url, to: dest)
+      }
+      return dest
+    } catch {
+      return nil
+    }
   }
 
   // App lancée par le lien.
@@ -68,6 +146,13 @@ final class FloLinksPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelega
   @objc(scene:openURLContexts:)
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) -> Bool {
     return receive(URLContexts.map { $0.url })
+  }
+
+  // Retour dans FLŌ : boîte marquée et envois en attente lus.
+  @objc(sceneDidBecomeActive:)
+  func sceneDidBecomeActive(_ scene: UIScene) {
+    FloInbox.markAppSeen()
+    inboxChanged()
   }
 }
 
@@ -88,6 +173,9 @@ final class FloSystemPlugin: NSObject, FlutterPlugin, ASWebAuthenticationPresent
     switch call.method {
     case "freeSpace":
       result(freeSpace(path: args["path"] as? String ?? NSHomeDirectory()))
+    case "keepAwake":
+      keepAwake(args["on"] as? Bool ?? false)
+      result(nil)
     case "mediaAuthorize":
       authorize(result)
     case "mediaSongs":
@@ -134,6 +222,30 @@ final class FloSystemPlugin: NSObject, FlutterPlugin, ASWebAuthenticationPresent
       authSession = nil
       result(nil)
     }
+  }
+
+  // MARK: Longs téléchargements
+
+  private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+
+  /// Écran gardé allumé ; en arrière-plan, iOS laisse encore un peu de temps
+  /// pour finir les sons en cours.
+  private func keepAwake(_ on: Bool) {
+    UIApplication.shared.isIdleTimerDisabled = on
+    if on {
+      guard backgroundTask == .invalid else { return }
+      backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "FLO téléchargements") { [weak self] in
+        self?.endBackgroundWork()
+      }
+    } else {
+      endBackgroundWork()
+    }
+  }
+
+  private func endBackgroundWork() {
+    guard backgroundTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(backgroundTask)
+    backgroundTask = .invalid
   }
 
   // MARK: Espace disque

@@ -125,6 +125,18 @@ class Settings extends ChangeNotifier {
   set tiktokExportImportedAt(int v) => _set('tiktokExportImportedAt', v);
 
   /// Exports TikTok déjà importés (chemin|taille), pour ne pas les relire.
+  /// Liens envoyés à FLŌ pas encore ajoutés (gardés si l'app est fermée).
+  List<String> get shareQueue => _prefs.getStringList('shareQueue') ?? const [];
+  set shareQueue(List<String> v) => _prefs.setStringList('shareQueue', v);
+
+  /// Téléchargements des sons mis en pause par l'utilisateur.
+  bool get downloadsPaused => _prefs.getBool('downloadsPaused') ?? false;
+  set downloadsPaused(bool v) => _prefs.setBool('downloadsPaused', v);
+
+  /// Autorisation des notifications déjà demandée (iPhone).
+  bool get notificationsAsked => _prefs.getBool('notificationsAsked') ?? false;
+  set notificationsAsked(bool v) => _prefs.setBool('notificationsAsked', v);
+
   List<String> get importedExports => _prefs.getStringList('importedExports') ?? const [];
   set importedExports(List<String> v) {
     _prefs.setStringList('importedExports', v);
